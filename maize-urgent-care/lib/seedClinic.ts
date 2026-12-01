@@ -226,6 +226,36 @@ export async function seedClinic(): Promise<{
     }
   }
 
+  await prisma.patient.update({
+    where: { id: PAT_SYN_ALEX },
+    data: { providerId: PROV_SYN_LEE },
+  });
+  await prisma.room.update({
+    where: { id: ROOM_SYN_2 },
+    data: { status: "occupied" },
+  });
+  await prisma.patient.update({
+    where: { id: PAT_SYN_SAM },
+    data: {
+      status: "called",
+      roomId: ROOM_SYN_2,
+      statusPageText: `Go to Room 2. ${DISCLAIMER}`,
+    },
+  });
+  await prisma.room.update({
+    where: { id: ROOM_SYN_3 },
+    data: { status: "occupied" },
+  });
+  await prisma.patient.update({
+    where: { id: PAT_SYN_JORDAN },
+    data: {
+      status: "called",
+      roomId: ROOM_SYN_3,
+      providerId: PROV_SYN_PATEL,
+      statusPageText: `Go to Room 3. ${DISCLAIMER}`,
+    },
+  });
+
   return {
     rooms: await prisma.room.count(),
     providers: await prisma.provider.count(),
