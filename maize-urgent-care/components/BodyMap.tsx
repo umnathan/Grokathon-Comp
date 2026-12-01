@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { PointerEvent } from "react";
+import { StlBodyViewer } from "./StlBodyViewer";
 
 type Part = { id: string; label: string; x: number; y: number; z: number; rx: number; ry: number; rz: number; side?: "front" | "back" };
 const parts: Part[] = [
@@ -110,6 +111,8 @@ export function BodyMap({view,selected,onSelect,onViewChange}: {
   onSelect: (id: string) => void;
   onViewChange: (view: "front" | "back") => void;
 }) {
+  const [model,setModel] = useState<"male" | "female">("male");
+  const [assetMissing,setAssetMissing] = useState(false);
   const [rotation,setRotation] = useState(view === "front" ? 0 : 180);
   const drag = useRef<{x:number; angle:number; moved:boolean} | null>(null);
   const lastDrag = useRef(false);
@@ -141,12 +144,22 @@ export function BodyMap({view,selected,onSelect,onViewChange}: {
   const selectedLabel=parts.find(p=>p.id===selected)?.label ?? (selected==="general"?"General / no specific location":null);
   return (
     <div>
+      <fieldset className="mb-4">
+        <legend className="mb-2 text-sm font-semibold">Choose an anatomical model</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {(["male","female"] as const).map(value=>(
+            <button type="button" key={value} aria-pressed={model===value} onClick={()=>{setAssetMissing(false);setModel(value);}} className={`rounded-xl border px-4 py-3 text-sm font-semibold capitalize ${model===value?"bg-[#00274C] text-white":"border-[#00274C]/20 bg-white"}`}>{value}</button>
+          ))}
+        </div>
+      </fieldset>
       <div className="flex flex-wrap justify-center gap-2">
         {[["Front",0],["Right side",90],["Back",180],["Left side",270]].map(([label,value])=>(
           <button key={label} type="button" onClick={()=>rotate(Number(value))} className="rounded-full border border-[#00274C]/20 px-3 py-2 text-xs font-semibold">{label}</button>
         ))}
       </div>
       <div className="mt-3 rounded-2xl bg-gradient-to-b from-slate-100 to-white p-2">
+        {!assetMissing ? <StlBodyViewer key={model} model={model} rotation={rotation} selected={selected} onRotate={rotate} onSelect={onSelect} onUnavailable={()=>setAssetMissing(true)} /> : <>
+        <p className="mb-2 text-center text-xs text-[#00274C]/70">Anatomical asset unavailable — showing the standard body map.</p>
         <svg viewBox="0 0 240 370" className="mx-auto h-[380px] w-full max-w-[270px] sm:h-[480px] sm:max-w-[340px] lg:h-[520px] lg:max-w-[380px] touch-none select-none cursor-grab active:cursor-grabbing" aria-label="Rotatable body model. Drag horizontally to rotate, or select a body region below."
           onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onPointerLeave={()=>{if(!drag.current?.moved)drag.current=null;}}>
           <ellipse cx="120" cy="359" rx="43" ry="5" fill="#00274C" opacity=".09"/>
@@ -159,7 +172,7 @@ export function BodyMap({view,selected,onSelect,onViewChange}: {
               <title>{parts.find(part=>part.id===p.region)?.label ?? p.region}</title>
             </polygon>;
           })}
-        </svg>
+        </svg></>}
         <p className="text-center text-xs text-[#00274C]/70">Drag left or right to rotate · Tap to select</p>
       </div>
       <div className="mt-3 rounded-xl bg-[#00274C] px-4 py-3 text-sm text-white" aria-live="polite">
