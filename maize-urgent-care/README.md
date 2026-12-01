@@ -29,36 +29,46 @@ Grok Bot drafts a plain-language after-visit summary, sets the room to cleaning 
 ## Planned stack
 
 - Next.js (TypeScript, Tailwind, App Router) with patient and `/staff` route groups
-- Prisma (SQLite locally, Postgres/Neon on Vercel in production)
+- Prisma on Postgres (local Postgres or a Neon dev branch; Neon in production)
 - Webhook POSTs to Grok Bot routines via `GROKBOT_*_WEBHOOK_URL` environment variables
 - Grok Bot calls back PATCH endpoints with `Authorization: Bearer $GROKBOT_API_TOKEN`
 - Local fallback logic when webhooks are unset
 
 ## Run locally
 
+The app uses Postgres. Point `DATABASE_URL` at the pooled connection and `DIRECT_URL` at the direct one. On a Neon dev branch those are the two connection strings Neon shows (the pooled host contains `-pooler`). For a single local database, set both to the same URL.
+
+Local Postgres:
+
+```bash
+docker run --name maize-postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=maize_urgent_care -p 5432:5432 -d postgres:16
+```
+
 From this folder (`maize-urgent-care/` is the app root):
 
 ```bash
 npm i
 cp .env.example .env
-npx prisma migrate dev
+npx prisma migrate deploy
 npx prisma db seed
 npm run dev
 ```
 
+`prisma db seed` loads synthetic rooms (`room_syn_1`, `room_syn_2`, `room_syn_3`), providers (`prov_syn_lee`, `prov_syn_patel`), and waiting patients at ESI 2, 3, 4, and 5 (`pat_syn_alex` and the other `pat_syn_*` ids). Those ids are exported from `lib/seedIds.ts`.
+
 Open http://localhost:3000 for the patient landing page and http://localhost:3000/staff for the staff shell. Webhook URLs start unset, so Workflow 1 uses `lib/triage.ts`. `lib/discharge.ts` and `lib/scenario.ts` are typed stubs for Grok Comp Bot 2.
 
-The seed loads synthetic rooms (`room_syn_1`, `room_syn_2`, `room_syn_3`), providers (`prov_syn_lee`, `prov_syn_patel`), and waiting patients at ESI 2, 3, 4, and 5 (`pat_syn_alex` and the other `pat_syn_*` ids). Those ids are exported from `lib/seedIds.ts`.
+`npm run build` is `prisma generate && next build`. Generate does not connect to a database. Vercel runs `vercel-build` instead, which also applies migrations.
 
 ## Deploy on Vercel
 
-`vercel.json` sets the Next.js build to `prisma generate && next build`. In the Vercel project, set **Root Directory** to `maize-urgent-care`.
+`vercel.json` sets the build to `prisma generate && prisma migrate deploy && next build`. In the Vercel project, set **Root Directory** to `maize-urgent-care`.
 
 Nathan still has to:
 
-1. Create a Neon Postgres database and copy its connection string.
-2. In `prisma/schema.prisma`, change the datasource `provider` from `sqlite` to `postgresql`. The committed migration is SQLite dialect, so it will not apply to Neon. After the provider change, create a Postgres migration (`npx prisma migrate dev --name init-postgres`) against Neon, or run `npx prisma db push` for the demo, and commit that Postgres migration.
-3. Set these env vars on Vercel: `DATABASE_URL` (Neon string), `APP_BASE_URL` (the public `https` origin, no trailing slash), `GROKBOT_TRIAGE_WEBHOOK_URL`, `GROKBOT_DISCHARGE_WEBHOOK_URL`, `GROKBOT_SCENARIO_WEBHOOK_URL`, and `GROKBOT_API_TOKEN`. Leave a webhook URL empty until that bot routine exists.
+1. Create a Neon Postgres database (and a dev branch if you want one for local work).
+2. Set `DATABASE_URL` to the Neon **pooled** connection string and `DIRECT_URL` to the Neon **direct** connection string. Prisma uses `directUrl` for `migrate deploy`.
+3. Set `APP_BASE_URL` (the public `https` origin, no trailing slash), `GROKBOT_TRIAGE_WEBHOOK_URL`, `GROKBOT_DISCHARGE_WEBHOOK_URL`, `GROKBOT_SCENARIO_WEBHOOK_URL`, and `GROKBOT_API_TOKEN`. Leave a webhook URL empty until that bot routine exists.
 4. Point each Grok Bot callback at `${APP_BASE_URL}` plus the path in SPEC.md, with `Authorization: Bearer` set to `GROKBOT_API_TOKEN`.
 
-Do not commit `.env`, the SQLite file, or live webhook URLs.
+Do not commit `.env` or live webhook URLs.

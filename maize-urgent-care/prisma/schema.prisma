@@ -1,16 +1,15 @@
-// Local development uses SQLite via DATABASE_URL (file:./dev.db, relative to
-// this file). Production on Neon uses Postgres: change provider to
-// "postgresql" and point DATABASE_URL at the Neon connection string.
-// See README "Deploy on Vercel". Enums are strings on SQLite and enums on
-// Postgres. Json is JSON text on SQLite and jsonb on Postgres.
+// Postgres everywhere. DATABASE_URL is the pooled Neon URL (or a local
+// Postgres URL). DIRECT_URL is the direct Neon URL used for migrations.
+// Locally both can be the same non-pooled URL. See README.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum PatientStatus {
