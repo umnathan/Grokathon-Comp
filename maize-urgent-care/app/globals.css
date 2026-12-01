@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --maize: #ffcb05;
+  --blue: #00274c;
+}
+
+body {
+  background: #f6f4ef;
+  color: var(--blue);
+}

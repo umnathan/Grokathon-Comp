@@ -1,0 +1,233 @@
+// Local development uses SQLite via DATABASE_URL (file:./dev.db, relative to
+// this file). Production on Neon uses Postgres: change provider to
+// "postgresql" and point DATABASE_URL at the Neon connection string.
+// See README "Deploy on Vercel". Enums are strings on SQLite and enums on
+// Postgres. Json is JSON text on SQLite and jsonb on Postgres.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum PatientStatus {
+  checked_in
+  triaging
+  waiting
+  called
+  in_progress
+  completed
+  escalated
+  left
+}
+
+enum RoomStatus {
+  available
+  occupied
+  cleaning
+  down
+}
+
+enum ProviderStatus {
+  available
+  with_patient
+  late
+  off
+}
+
+enum TaskStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+enum TaskType {
+  publish_avs
+  book_followup
+  reassign_provider
+  cancel_visit
+  reschedule_followup
+  escalate_beyond_notify
+  send_care_message
+}
+
+enum Actor {
+  patient
+  staff
+  grok_comp_bot_1
+  grok_comp_bot_2
+  system
+}
+
+enum EsiSource {
+  bot
+  staff
+  fallback
+}
+
+enum LeftReason {
+  walked_out
+  no_show
+  cancelled
+  other
+}
+
+enum MessageStatus {
+  draft
+  pending_approval
+  sent
+  failed
+}
+
+enum MsgDirection {
+  outbound
+  inbound
+}
+
+enum MsgChannel {
+  in_app
+}
+
+model Patient {
+  id                     String        @id @default(cuid())
+  name                   String
+  age                    Int?
+  symptoms               String
+  bodyArea               String?
+  bodyView               String?
+  checkInCode            String        @unique
+  status                 PatientStatus @default(checked_in)
+  esiLevel               Int?
+  esiLevelOriginal       Int?
+  esiSource              EsiSource?
+  esiLabel               String?
+  isDiagnosis            Boolean       @default(false)
+  redFlags               Json
+  escalate               Boolean       @default(false)
+  escalateAcknowledgedAt DateTime?
+  escalateAcknowledgedBy String?
+  triageReason           String?
+  recommendedRole        String?
+  waitEstimateMin        Int?
+  statusPageText         String?
+  leftReason             LeftReason?
+  roomId                 String?
+  providerId             String?
+  arrivedAt              DateTime      @default(now())
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  room                   Room?         @relation(fields: [roomId], references: [id])
+  provider               Provider?     @relation(fields: [providerId], references: [id])
+  visit                  Visit?
+  redFlagAcks            RedFlagAcknowledgement[]
+  tasks                  Task[]
+  events                 Event[]
+  messages               Message[]
+}
+
+model RedFlagAcknowledgement {
+  id             String    @id @default(cuid())
+  patientId      String
+  patient        Patient   @relation(fields: [patientId], references: [id])
+  flag           String
+  acknowledgedBy String?
+  acknowledgedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([patientId, flag])
+}
+
+model Room {
+  id         String     @id @default(cuid())
+  name       String     @unique
+  status     RoomStatus @default(available)
+  downReason String?
+  patients   Patient[]
+  updatedAt  DateTime   @updatedAt
+}
+
+model Provider {
+  id             String         @id @default(cuid())
+  name           String
+  role           String
+  status         ProviderStatus @default(available)
+  lateMinutes    Int?
+  expectedBackAt DateTime?
+  patients       Patient[]
+  updatedAt      DateTime       @updatedAt
+}
+
+model Visit {
+  id                    String    @id @default(cuid())
+  patientId             String    @unique
+  patient               Patient   @relation(fields: [patientId], references: [id])
+  avsDraft              String?
+  avsFinal              String?
+  avsApprovedAt         DateTime?
+  avsApprovedBy         String?
+  dischargeInstructions String?
+  followUpSuggestedAt   DateTime?
+  followUpBookedAt      DateTime?
+  gettingWorse          Boolean   @default(false)
+  completedAt           DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+model Task {
+  id                String     @id @default(cuid())
+  type              TaskType
+  status            TaskStatus @default(pending)
+  requiresApproval  Boolean    @default(true)
+  title             String
+  rationale         String
+  recommendedAction String
+  expectedBenefit   String
+  payload           Json
+  patientId         String?
+  patient           Patient?   @relation(fields: [patientId], references: [id])
+  createdBy         Actor
+  decidedBy         String?
+  decisionNote      String?
+  decidedAt         DateTime?
+  createdAt         DateTime   @default(now())
+}
+
+model Event {
+  id             String   @id @default(cuid())
+  type           String
+  actor          Actor
+  patientId      String?
+  patient        Patient? @relation(fields: [patientId], references: [id])
+  roomId         String?
+  providerId     String?
+  taskId         String?
+  idempotencyKey String   @unique
+  payload        Json
+  occurredAt     DateTime @default(now())
+}
+
+model Message {
+  id          String        @id @default(cuid())
+  patientId   String
+  patient     Patient       @relation(fields: [patientId], references: [id])
+  direction   MsgDirection
+  channel     MsgChannel
+  body        String
+  changesCare Boolean       @default(false)
+  taskId      String?
+  status      MessageStatus @default(draft)
+  sentAt      DateTime?
+  createdAt   DateTime      @default(now())
+}
+
+model IdempotencyRecord {
+  key            String   @id
+  responseStatus Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+}
