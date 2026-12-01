@@ -9,6 +9,8 @@ type VisitLink = { id: string; name: string; status: string };
 
 export function FrontDesk() {
   const { language, chooseLanguage, tr } = usePatientLanguage();
+  const [savedVisit,setSavedVisit]=useState<string|null>(null);
+  useEffect(()=>{try{setSavedVisit(sessionStorage.getItem("maize-last-visit"));}catch{}},[]);
   const [wait, setWait] = useState<Wait | null>(null);
   const [visits, setVisits] = useState<VisitLink[]>([]);
 
@@ -98,6 +100,11 @@ export function FrontDesk() {
         {tr("Start check-in →")}
       </Link>
 
+      {savedVisit?<section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00274C]/20 bg-white p-4">
+        <div><h2 className="font-semibold">{language==="es"?"Continuar tu visita":"Resume your visit"}</h2><p className="text-sm text-[#00274C]/70">{language==="es"?"Abre la visita guardada en esta pestaña.":"Reopen the visit saved in this tab."}</p></div>
+        <Link href={"/patients/"+encodeURIComponent(savedVisit)} className="rounded-full bg-[#00274C] px-4 py-2 text-sm font-semibold text-white">{language==="es"?"Abrir visita":"Open visit"}</Link>
+        <button type="button" onClick={()=>{try{sessionStorage.removeItem("maize-last-visit");}catch{}setSavedVisit(null);}} className="text-sm underline">{language==="es"?"Olvidar":"Forget visit"}</button>
+      </section>:null}
       <section className="mt-8 grid grid-cols-3 gap-2 sm:gap-4" aria-label={tr("How it works")}>
         {[["01", "Check in"], ["02", "Track your visit"], ["03", "Review summary"]].map(([number, label]) => (
           <div key={number} className="rounded-2xl border border-[#00274C]/15 bg-white p-3 text-center sm:p-6">
@@ -107,8 +114,9 @@ export function FrontDesk() {
         ))}
       </section>
 
-      <section className="mt-8">
-        <p className="mb-2 text-xs font-semibold text-[#00274C]/70">{tr("Hackathon demo · Synthetic data only")}</p>
+      <details className="mt-8 rounded-2xl border border-[#00274C]/15 bg-white p-4">
+        <summary className="cursor-pointer text-sm font-semibold">{language==="es"?"Visitas de demostración":"Demo visit directory"}</summary>
+        <p className="mb-2 mt-3 text-xs font-semibold text-[#00274C]/70">{tr("Hackathon demo · Synthetic data only")}</p>
         <h2 className="text-sm font-semibold tracking-[0.16em] text-[#00274C]">{tr("DEMO VISITS")}</h2>
         {visits.length === 0 ? (
           <p className="mt-2 text-sm text-[#00274C]/70">{tr("No visits yet.")}</p>
@@ -124,7 +132,7 @@ export function FrontDesk() {
             ))}
           </ul>
         )}
-      </section>
+      </details>
 
       <p className="mt-6 text-sm leading-relaxed text-[#00274C]/70">
         {tr("Demonstration only. Do not enter real patient information. This is not a diagnosis. If this is an emergency call 911.")}
