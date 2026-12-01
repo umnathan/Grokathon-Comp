@@ -17,7 +17,23 @@ import {
   VISIT_SYN_SAM,
 } from "@/lib/seedIds";
 
-const patients = [
+type SeedPatient = {
+  id: string;
+  visitId: string;
+  name: string;
+  age: number;
+  symptoms: string;
+  bodyArea: string;
+  bodyView: string;
+  checkInCode: string;
+  esiLevel: 1 | 2 | 3 | 4 | 5;
+  arrivedAt: Date;
+  triageReason: string;
+  redFlags?: string[];
+  statusPageText?: string;
+};
+
+const patients: SeedPatient[] = [
   {
     id: PAT_SYN_ALEX,
     visitId: VISIT_SYN_ALEX,
@@ -29,8 +45,11 @@ const patients = [
     checkInCode: "MAIZE-1042",
     esiLevel: 2 as const,
     arrivedAt: new Date("2026-12-02T14:00:00-05:00"),
+    redFlags: ["exertional chest pain"],
     triageReason:
-      "Chest tightness on stairs, no trouble breathing described. Queue as ESI 2. This is not a diagnosis.",
+      "Exertional chest pain should be reviewed promptly. Queue as ESI 2. This is not a diagnosis.",
+    statusPageText:
+      "Very soon. A clinician will review this promptly. This is not a diagnosis. If this is an emergency call 911.",
   },
   {
     id: PAT_SYN_JORDAN,
@@ -119,7 +138,10 @@ export async function seedClinic(): Promise<{
 
   for (const patient of patients) {
     const label = esiLabel(patient.esiLevel);
-    const statusPageText = `${label}. ${DISCLAIMER}`;
+    const redFlags = patient.redFlags ?? [];
+    const escalated = redFlags.length > 0;
+    const status = escalated ? "escalated" : "waiting";
+    const statusPageText = patient.statusPageText ?? `${label}. ${DISCLAIMER}`;
 
     await prisma.patient.create({
       data: {
@@ -130,14 +152,14 @@ export async function seedClinic(): Promise<{
         bodyArea: patient.bodyArea,
         bodyView: patient.bodyView,
         checkInCode: patient.checkInCode,
-        status: "waiting",
+        status,
         esiLevel: patient.esiLevel,
         esiLevelOriginal: patient.esiLevel,
         esiSource: "fallback",
         esiLabel: label,
         isDiagnosis: false,
-        redFlags: [],
-        escalate: false,
+        redFlags,
+        escalate: escalated,
         triageReason: patient.triageReason,
         recommendedRole: "physician",
         waitEstimateMin: patient.esiLevel === 2 ? 10 : 25,
@@ -146,6 +168,17 @@ export async function seedClinic(): Promise<{
         visit: { create: { id: patient.visitId } },
       },
     });
+
+    if (redFlags.length > 0) {
+      await prisma.redFlagAcknowledgement.createMany({
+        data: redFlags.map((flag) => ({
+          patientId: patient.id,
+          flag,
+          acknowledgedBy: null,
+          acknowledgedAt: null,
+        })),
+      });
+    }
 
     await appendEvent({
       type: "patient.checked_in",
@@ -160,22 +193,37 @@ export async function seedClinic(): Promise<{
       },
     });
 
+    const triagedAt = new Date(patient.arrivedAt.getTime() + 60_000);
     await appendEvent({
       type: "triage.written",
       actor: "system",
       patientId: patient.id,
-      idempotencyKey: `triage.written:${patient.id}:waiting`,
-      occurredAt: new Date(patient.arrivedAt.getTime() + 60_000),
+      idempotencyKey: `triage.written:${patient.id}:${status}`,
+      occurredAt: triagedAt,
       payload: {
         esi_level: patient.esiLevel,
         esi_label: label,
         is_diagnosis: false,
-        red_flags: [],
-        escalate: false,
+        red_flags: redFlags,
+        escalate: escalated,
         from_status: "triaging",
-        to_status: "waiting",
+        to_status: status,
       },
     });
+
+    if (escalated) {
+      await appendEvent({
+        type: "patient.escalated",
+        actor: "system",
+        patientId: patient.id,
+        idempotencyKey: `patient.escalated:${patient.id}`,
+        occurredAt: triagedAt,
+        payload: {
+          red_flags: redFlags,
+          esi_level: patient.esiLevel,
+        },
+      });
+    }
   }
 
   return {
