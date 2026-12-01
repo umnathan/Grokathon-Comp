@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 export type GrokWorkflow = "triage" | "discharge" | "scenario";
 
 export class GrokAuthError extends Error {
@@ -41,4 +43,17 @@ export function requireGrokBot(req: Request): { workflow: GrokWorkflow } {
   }
 
   return { workflow };
+}
+
+/** True when Authorization Bearer matches GROKBOT_API_TOKEN. False if the token is unset. */
+export function grokTokenMatches(req: Request): boolean {
+  const token = process.env.GROKBOT_API_TOKEN?.trim();
+  if (!token) return false;
+  const header = req.headers.get("authorization") ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  if (!match) return false;
+  const presented = Buffer.from(match[1]);
+  const expected = Buffer.from(token);
+  if (presented.length !== expected.length) return false;
+  return timingSafeEqual(presented, expected);
 }

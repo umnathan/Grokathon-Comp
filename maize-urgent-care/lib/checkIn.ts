@@ -1,0 +1,179 @@
+import { DISCLAIMER } from "@/lib/copy";
+import { prisma } from "@/lib/db";
+import { appendEvent } from "@/lib/events";
+import { runTriageFallback } from "@/lib/triage";
+import { postGrokWebhook } from "@/lib/webhooks";
+
+export type CheckInInput = {
+  name: string;
+  dob: string;
+  phone: string;
+  reason: string;
+  symptoms: string[];
+  pain: number;
+  bodyArea: string;
+  bodyView: "front" | "back";
+};
+
+export class CheckInError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+    this.name = "CheckInError";
+  }
+}
+
+export function ageFromDob(dob: string, now = new Date()): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+  const born = new Date(`${dob}T00:00:00`);
+  if (Number.isNaN(born.getTime()) || born > now) return null;
+  let age = now.getFullYear() - born.getFullYear();
+  const month = now.getMonth() - born.getMonth();
+  if (month < 0 || (month === 0 && now.getDate() < born.getDate())) age -= 1;
+  if (age < 0 || age > 120) return null;
+  return age;
+}
+
+export function parseCheckIn(body: unknown): CheckInInput {
+  if (!body || typeof body !== "object") {
+    throw new CheckInError("Check-in body must be a JSON object.");
+  }
+  const record = body as Record<string, unknown>;
+  const name = stringField(record.name, "Name");
+  const dob = stringField(record.dob, "Date of birth");
+  const phone = stringField(record.phone, "Phone");
+  const reason = stringField(record.reason, "Reason for visit");
+  const bodyArea = stringField(record.bodyArea, "Where it hurts");
+  const bodyView = record.bodyView === "back" ? "back" : record.bodyView === "front" ? "front" : null;
+  if (!bodyView) throw new CheckInError("Choose the front or the back of the body map.");
+  if (!Array.isArray(record.symptoms) || record.symptoms.some((item) => typeof item !== "string")) {
+    throw new CheckInError("Choose at least one symptom.");
+  }
+  const symptoms = record.symptoms.map((item) => item.trim()).filter(Boolean);
+  if (symptoms.length === 0) throw new CheckInError("Choose at least one symptom.");
+  if (name.length < 2) throw new CheckInError("Enter the name you want on the board.");
+  if (reason.length < 3) throw new CheckInError("Tell us the reason for the visit.");
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 7) throw new CheckInError("Enter a phone number.");
+  const age = ageFromDob(dob);
+  if (age == null) throw new CheckInError("Enter a real date of birth.");
+  const pain = record.pain;
+  if (typeof pain !== "number" || !Number.isInteger(pain) || pain < 0 || pain > 10) {
+    throw new CheckInError("Pain scale is a whole number from 0 to 10.");
+  }
+  return { name, dob, phone, reason, symptoms, pain, bodyArea, bodyView };
+}
+
+function stringField(value: unknown, label: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new CheckInError(`${label} is required.`);
+  }
+  return value.trim();
+}
+
+function symptomSummary(input: CheckInInput): string {
+  return `${input.reason} Symptoms: ${input.symptoms.join("; ")}. Pain ${input.pain}/10.`;
+}
+
+async function uniqueCheckInCode(): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const code = `MAIZE-${Math.floor(1000 + Math.random() * 9000)}`;
+    const existing = await prisma.patient.findUnique({ where: { checkInCode: code } });
+    if (!existing) return code;
+  }
+  throw new CheckInError("Could not assign a check-in code. Try again.", 500);
+}
+
+export async function createCheckIn(input: CheckInInput) {
+  const age = ageFromDob(input.dob);
+  if (age == null) throw new CheckInError("Enter a real date of birth.");
+  const checkInCode = await uniqueCheckInCode();
+  const symptoms = symptomSummary(input);
+  const arrivedAt = new Date();
+
+  const patient = await prisma.patient.create({
+    data: {
+      name: input.name,
+      age,
+      symptoms,
+      bodyArea: input.bodyArea,
+      bodyView: input.bodyView,
+      checkInCode,
+      status: "checked_in",
+      isDiagnosis: false,
+      redFlags: [],
+      arrivedAt,
+      statusPageText: `We have your check-in. ${DISCLAIMER}`,
+      visit: { create: {} },
+    },
+  });
+
+  await appendEvent({
+    type: "patient.checked_in",
+    actor: "patient",
+    patientId: patient.id,
+    idempotencyKey: `patient.checked_in:${patient.id}`,
+    occurredAt: arrivedAt,
+    payload: {
+      check_in_code: checkInCode,
+      body_area: input.bodyArea,
+      body_view: input.bodyView,
+      symptoms,
+      dob: input.dob,
+      phone: input.phone,
+      reason: input.reason,
+      symptom_checklist: input.symptoms,
+      pain: input.pain,
+    },
+  });
+
+  await prisma.patient.update({
+    where: { id: patient.id },
+    data: { status: "triaging" },
+  });
+
+  const base = (process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  const idempotencyKey = `patient.checked_in:${patient.id}`;
+  let triage: "webhook" | "fallback" = "fallback";
+
+  try {
+    const posted = await postGrokWebhook({
+      env: "GROKBOT_TRIAGE_WEBHOOK_URL",
+      idempotencyKey,
+      body: {
+        event: "patient.checked_in",
+        idempotency_key: idempotencyKey,
+        occurred_at: arrivedAt.toISOString(),
+        callback_url: `${base}/api/patients/${patient.id}`,
+        patient: {
+          id: patient.id,
+          name: input.name,
+          age,
+          check_in_code: checkInCode,
+          symptoms,
+          body_area: input.bodyArea,
+          body_view: input.bodyView,
+          status: "triaging",
+          arrived_at: arrivedAt.toISOString(),
+        },
+      },
+    });
+    if (posted.delivered && posted.status >= 200 && posted.status < 300) {
+      triage = "webhook";
+    } else {
+      await runTriageFallback(patient.id);
+    }
+  } catch {
+    await runTriageFallback(patient.id);
+  }
+
+  const fresh = await prisma.patient.findUnique({ where: { id: patient.id } });
+  return {
+    id: patient.id,
+    checkInCode,
+    status: fresh?.status ?? "triaging",
+    triage,
+  };
+}

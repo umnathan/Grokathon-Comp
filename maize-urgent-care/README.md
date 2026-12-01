@@ -22,6 +22,36 @@ Live board sorted by urgency, rooms, visit detail, after-visit summary, and foll
 
 Grok Bot triages (ESI 1–5), flags red flags, places the patient in the queue, and updates the status page.
 
+The patient app is `/` (live wait and Check in), `/check-in` (name, date of birth, phone, reason, symptom checklist, pain scale, front/back body map), and `/patients/[id]` (polls until the visit moves).
+
+`POST /api/patients/check-in` creates the patient at `checked_in`, writes `patient.checked_in`, sets `triaging`, then POSTs `GROKBOT_TRIAGE_WEBHOOK_URL` with `Idempotency-Key: patient.checked_in:{id}` and this body:
+
+```json
+{
+  "event": "patient.checked_in",
+  "idempotency_key": "patient.checked_in:{id}",
+  "occurred_at": "2026-12-02T14:05:00-05:00",
+  "callback_url": "https://<APP_BASE_URL>/api/patients/{id}",
+  "patient": {
+    "id": "{id}",
+    "name": "Alex Rivera (synthetic)",
+    "age": 34,
+    "check_in_code": "MAIZE-1042",
+    "symptoms": "Chest tightness. Symptoms: exertional chest pain. Pain 6/10.",
+    "body_area": "chest",
+    "body_view": "front",
+    "status": "triaging",
+    "arrived_at": "2026-12-02T14:05:00-05:00"
+  }
+}
+```
+
+If the URL is unset or the POST fails, `lib/triage.ts` runs instead. Grok calls back `PATCH /api/patients/{id}` with `Authorization: Bearer $GROKBOT_API_TOKEN`, `x-grokbot: triage`, and `Idempotency-Key`. The callback sets ESI, red flags, the status line, and `waiting` or `escalated`. A repeat of the same key is a no-op.
+
+`GET /api/patients/{id}` is what the status page polls. It returns `roomId` and `roomName`, queue place, wait minutes, and `avs` only after staff approve it.
+
+`POST /api/admin/reset` with the same bearer token wipes the clinic and re-runs the seed. Vercel runs that seed only when the database has no rooms and no patients.
+
 ### Workflow 2 (webhook on discharge)
 
 Grok Bot drafts a plain-language after-visit summary, sets the room to cleaning and then available, drafts instructions and a follow-up, and flags patients who report getting worse. Staff call the next patient.
@@ -58,11 +88,11 @@ npm run dev
 
 Open http://localhost:3000 for the patient landing page and http://localhost:3000/staff for the staff shell. Webhook URLs start unset, so Workflow 1 uses `lib/triage.ts`. `lib/discharge.ts` and `lib/scenario.ts` are typed stubs for Grok Comp Bot 2.
 
-`npm run build` is `prisma generate && next build`. Generate does not connect to a database. Vercel runs `vercel-build` instead, which also applies migrations.
+`npm run build` is `prisma generate && next build`. Generate does not connect to a database. Vercel runs `vercel-build`, which migrates and seeds only when the database is empty.
 
 ## Deploy on Vercel
 
-`vercel.json` sets the build to `prisma generate && prisma migrate deploy && next build`. In the Vercel project, set **Root Directory** to `maize-urgent-care`.
+`vercel.json` sets the build to `prisma generate && prisma migrate deploy && tsx scripts/seed-if-empty.ts && next build`. In the Vercel project, set **Root Directory** to `maize-urgent-care`.
 
 Nathan still has to:
 
