@@ -1,7 +1,8 @@
 import { GrokAuthError, requireGrokBot } from "@/lib/auth";
 import { dischargeHttpBody, runDischargeCallback } from "@/lib/discharge";
 import { idempotencyKeysDisagree, keyFromRequest } from "@/lib/idempotency";
-import { ApiError, handle, json, readJson } from "@/lib/staff/http";
+import { ApiError, handle, json } from "@/lib/staff/http";
+import { readSignedJson, WebhookSignatureError } from "@/lib/webhooks";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,15 @@ export function PATCH(
     }
 
     const { id } = await context.params;
-    const body = await readJson(req);
+    let body: Record<string, unknown>;
+    try {
+      body = await readSignedJson(req, "GROKBOT_DISCHARGE_WEBHOOK_URL");
+    } catch (error) {
+      if (error instanceof WebhookSignatureError) {
+        throw new ApiError(error.status, "unauthorized", error.message);
+      }
+      throw new ApiError(400, "invalid_body", "Expected JSON.");
+    }
     const headerKey = keyFromRequest(req);
     if (!headerKey) {
       throw new ApiError(400, "invalid_body", "Idempotency-Key header is required.");

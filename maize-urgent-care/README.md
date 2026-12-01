@@ -48,7 +48,7 @@ The patient app is `/` (live wait and Check in), `/check-in` (name, date of birt
 
 If the URL is unset, the POST throws, or the routine returns a non-2xx status (including 401 and 5xx), `lib/triage.ts` runs so the patient does not stay in `triaging`. Grok calls back `PATCH /api/patients/{id}` with `Authorization: Bearer $GROKBOT_API_TOKEN`, `x-grokbot: triage`, and `Idempotency-Key`. The callback sets ESI, red flags, the status line, and `waiting` or `escalated`. A repeat of the same key is a no-op.
 
-When `GROKBOT_TRIAGE_WEBHOOK_SECRET` is set, or `GROKBOT_WEBHOOK_SIGNING_SECRET` is set and the triage secret is empty, the outbound POST is signed. The body is serialized once. The header is `x-grokbot-signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of t.rawBody>`. Discharge and scenario posts use `GROKBOT_DISCHARGE_WEBHOOK_SECRET` and `GROKBOT_SCENARIO_WEBHOOK_SECRET` the same way. With no secret, the POST is unsigned. Check the format with `npx tsx scripts/check-webhook-signature.ts`.
+When `GROKBOT_TRIAGE_WEBHOOK_SECRET` is set, or `GROKBOT_WEBHOOK_SIGNING_SECRET` is set and the triage secret is empty, the outbound POST is signed. The body is serialized once. The header is `x-grokbot-signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of t.rawBody>`. Discharge and scenario posts use `GROKBOT_DISCHARGE_WEBHOOK_SECRET` and `GROKBOT_SCENARIO_WEBHOOK_SECRET` the same way. With no secret, the POST is unsigned. Inbound callbacks that include `x-grokbot-signature` are checked with the same per-workflow secret, and `t` must be within 5 minutes. Check the format with `npx tsx scripts/check-webhook-signature.ts`.
 
 `GET /api/patients/{id}` is what the status page polls. It returns `roomId` and `roomName`, queue place, wait minutes, and `avs` only after staff approve it.
 
@@ -88,7 +88,7 @@ npm run dev
 
 `prisma db seed` loads synthetic rooms (`room_syn_1`, `room_syn_2`, `room_syn_3`), providers (`prov_syn_lee`, `prov_syn_patel`), and waiting patients at ESI 2, 3, 4, and 5 (`pat_syn_alex` and the other `pat_syn_*` ids). Those ids are exported from `lib/seedIds.ts`.
 
-Open http://localhost:3000 for the patient landing page and http://localhost:3000/staff for the staff shell. Webhook URLs start unset, so Workflow 1 uses `lib/triage.ts`. `lib/discharge.ts` and `lib/scenario.ts` are typed stubs for Grok Comp Bot 2.
+Open http://localhost:3000 for the patient landing page and http://localhost:3000/staff for the staff shell. When a webhook URL is unset, that workflow uses its `lib/` fallback: `lib/triage.ts`, `lib/discharge.ts`, or `lib/scenario.ts`. Production still builds and serves the app in that mode.
 
 `npm run build` is `prisma generate && next build`. Generate does not connect to a database. Vercel runs `vercel-build`, which migrates and seeds only when the database is empty.
 

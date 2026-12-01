@@ -527,6 +527,93 @@ function zonedIso(year: number, month: number, day: number, hour: number, minute
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00${sign}${hh}:${mm}`;
 }
 
+export class DischargeError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "DischargeError";
+    this.status = status;
+  }
+}
+
+export function followUpReplyKey(patientId: string, gettingWorse: boolean): string {
+  return `followup.reply:${patientId}:${gettingWorse ? "worse" : "same"}`;
+}
+
+export function followUpEffectKey(patientId: string, gettingWorse: boolean): string {
+  return `followup.effect:${patientId}:${gettingWorse ? "worse" : "same"}`;
+}
+
+/** Patient follow-up reply already on main. Uses this branch's applyFollowUpReply when the webhook is not delivered. */
+export async function receiveFollowUpReply(input: {
+  patientId: string;
+  gettingWorse: boolean;
+  body: string;
+}): Promise<{
+  message_id: string;
+  effect: FollowUpReplyResult | null;
+  pending_callback: boolean;
+}> {
+  const patient = await prisma.patient.findUnique({ where: { id: input.patientId } });
+  if (!patient) throw new DischargeError(404, "Patient not found.");
+  if (patient.status !== "completed") {
+    throw new DischargeError(409, "A follow-up reply is available after the visit is completed.");
+  }
+  const inboundKey = followUpReplyKey(input.patientId, input.gettingWorse);
+  const stored = await withIdempotency(inboundKey, "followup-inbound", async () => {
+    const message = await prisma.message.create({
+      data: {
+        patientId: input.patientId,
+        direction: "inbound",
+        channel: "in_app",
+        changesCare: false,
+        status: "sent",
+        sentAt: new Date(),
+        body: input.body,
+      },
+    });
+    return { message_id: message.id };
+  });
+
+  if (stored.replayed) {
+    return { message_id: stored.result.message_id, effect: null, pending_callback: false };
+  }
+
+  const callbackUrl = `${(process.env.APP_BASE_URL || "http://localhost:3000").replace(/\/$/, "")}/api/patients/${input.patientId}/discharge`;
+  let delivered = false;
+  try {
+    const posted = await postGrokWebhook({
+      env: "GROKBOT_DISCHARGE_WEBHOOK_URL",
+      idempotencyKey: inboundKey,
+      body: {
+        event: "followup.reply",
+        idempotency_key: inboundKey,
+        callback_url: callbackUrl,
+        patient_id: input.patientId,
+        message_id: stored.result.message_id,
+        getting_worse: input.gettingWorse,
+        body: input.body,
+      },
+    });
+    delivered = posted.delivered && posted.status >= 200 && posted.status < 300;
+  } catch {
+    delivered = false;
+  }
+
+  if (delivered) {
+    return { message_id: stored.result.message_id, effect: null, pending_callback: true };
+  }
+
+  const effect = await applyFollowUpReply({
+    patientId: input.patientId,
+    idempotencyKey: followUpEffectKey(input.patientId, input.gettingWorse),
+    gettingWorse: input.gettingWorse,
+    body: input.body,
+  });
+  return { message_id: stored.result.message_id, effect, pending_callback: false };
+}
+
 function detroitOffsetMinutes(instant: Date): number {
   const zone = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Detroit",

@@ -10,6 +10,7 @@ import {
   withIdempotency,
 } from "@/lib/idempotency";
 import { loadPatientStatus } from "@/lib/patientView";
+import { readSignedJson, WebhookSignatureError } from "@/lib/webhooks";
 
 export const dynamic = "force-dynamic";
 
@@ -52,10 +53,11 @@ export async function PATCH(
 
   let body: Record<string, unknown>;
   try {
-    const parsed = await req.json();
-    if (!parsed || typeof parsed !== "object") throw new Error("not object");
-    body = parsed as Record<string, unknown>;
-  } catch {
+    body = await readSignedJson(req, "GROKBOT_TRIAGE_WEBHOOK_URL");
+  } catch (error) {
+    if (error instanceof WebhookSignatureError) {
+      return Response.json({ error: error.message }, { status: error.status });
+    }
     return Response.json({ error: "Expected JSON." }, { status: 400 });
   }
 
