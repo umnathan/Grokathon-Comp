@@ -24,7 +24,6 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
   const [offline,setOffline]=useState(false);
   const [refresh,setRefresh]=useState(0);
   const [roomNotice,setRoomNotice]=useState(true);
-  const [largeText,setLargeText]=useState(false);
   const [waitHistory,setWaitHistory]=useState<{minutes:number;at:number}[]>([]);
   const [copyState,setCopyState]=useState<"idle"|"copied"|"failed">("idle");
   const t=translations[language],labels=language==="es"?spanish:english;
@@ -46,7 +45,6 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
   },[patientId,refresh]);
   useEffect(()=>{if(status?.waitEstimateMin!=null&&status.queuePosition!=null){const minutes=status.waitEstimateMin;setWaitHistory(old=>old.at(-1)?.minutes===minutes?old:[...old.slice(-5),{minutes,at:Date.now()}]);}},[status?.waitEstimateMin,status?.queuePosition]);
   useEffect(()=>{setRoomNotice(true);},[status?.roomName,status?.status]);
-  useEffect(()=>{try{if(localStorage.getItem("maize-large-text")==="yes")setLargeText(true);}catch{}},[]);
   function chooseLanguage(value:"en"|"es"){
     setLanguage(value);try{localStorage.setItem("maize-language",value);}catch{}
   }
@@ -62,32 +60,48 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
     const link=document.createElement("a");link.href=url;link.download="maize-after-visit-summary.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   const action="cursor-pointer rounded-xl border border-[#00274C]/20 px-4 py-2.5 text-sm font-semibold transition active:scale-95 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none";
-  return <main lang={language} className={"mx-auto min-h-screen w-full max-w-6xl px-5 py-8 text-[#00274C] sm:px-8 lg:px-10 lg:py-12 "+(largeText?"[&_.text-xs]:text-sm [&_.text-sm]:text-base [&_.text-base]:text-lg":"")}>
+  return <main lang={language} className="mx-auto min-h-screen w-full max-w-6xl px-5 py-8 text-[#00274C] sm:px-8 lg:px-10 lg:py-12">
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
       <Link href="/" className="text-sm font-semibold tracking-wider">MAIZE · {t.home}</Link>
-      <button type="button" aria-pressed={largeText} onClick={()=>{setLargeText(!largeText);try{localStorage.setItem("maize-large-text",largeText?"no":"yes");}catch{}}} className={action}>{language==="es"?"Texto grande":"Larger text"}</button>
       <div className="flex gap-1 rounded-full bg-white p-1 border border-[#00274C]/15" aria-label="Language / Idioma">
         {(["en","es"] as const).map(value=><button key={value} type="button" aria-pressed={language===value} onClick={()=>chooseLanguage(value)} className={"cursor-pointer rounded-full px-3 py-1.5 text-sm font-semibold "+(language===value?"bg-[#00274C] text-white":"hover:bg-slate-100")}>{value==="en"?"English":"Español"}</button>)}
       </div>
     </header>
-    {missing?<h1 className="mt-8 font-serif text-3xl">{t.missing}</h1>:!status?<h1 className="mt-8 font-serif text-3xl">{t.loading}</h1>:<>
+    {missing?<section className="premium-card mt-8 p-8 text-center"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#FFCB05] text-2xl" aria-hidden="true">?</div><h1 className="mt-5 font-serif text-3xl">{t.missing}</h1><Link href="/" className="premium-primary mt-6">{t.home}</Link></section>:!status?<section className="mt-8" aria-label={t.loading}><div className="premium-skeleton h-10 w-2/3"/><div className="mt-6 grid gap-5 lg:grid-cols-2"><div className="premium-skeleton h-60"/><div className="premium-skeleton h-60"/></div></section>:<>
       <div className="mt-7 flex flex-wrap items-end justify-between gap-3 print:hidden">
         <div><p className="text-xs font-semibold uppercase tracking-widest">{t.visit}</p><h1 className="mt-2 font-serif text-4xl sm:text-5xl">{status.name}</h1></div>
         <p className="flex items-center gap-2 text-xs font-medium" role="status"><span className={"h-2.5 w-2.5 rounded-full "+(offline?"bg-amber-500":"bg-emerald-600")}/>{offline?t.offline:t.live}</p>
       </div>
-      {status.status==="called"&&status.roomName&&roomNotice?<aside role="alert" className="mt-6 rounded-3xl border-2 border-[#00274C] bg-[#FFCB05] p-6 print:hidden"><div className="flex justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest">{language==="es"?"Es tu turno":"It’s your turn"}</p><h2 className="mt-2 text-3xl font-bold">{t.go} {status.roomName}</h2><p className="mt-2 text-sm">{language==="es"?"Muestra tu código al médico junto con tu identificación.":"Show your check-in code to the doctor with your ID."}</p></div><button className="self-start rounded-full border border-[#00274C]/30 px-3 py-2 text-sm font-semibold" onClick={()=>setRoomNotice(false)}>{language==="es"?"Entendido":"Got it"}</button></div></aside>:null}
+      {status.status==="called"&&status.roomName&&roomNotice?<aside role="alert" className="premium-stage mt-6 rounded-3xl border-2 border-[#00274C] bg-[#FFCB05] p-6 shadow-lg print:hidden"><div className="flex justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest">{language==="es"?"Es tu turno":"It’s your turn"}</p><h2 className="mt-2 text-3xl font-bold">{t.go} {status.roomName}</h2><p className="mt-2 text-sm">{language==="es"?"Muestra tu código al médico junto con tu identificación.":"Show your check-in code to the doctor with your ID."}</p></div><button className="self-start rounded-full border border-[#00274C]/30 px-3 py-2 text-sm font-semibold" onClick={()=>setRoomNotice(false)}>{language==="es"?"Entendido":"Got it"}</button></div></aside>:null}
       <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1.35fr] print:hidden">
-        <section className="rounded-3xl border border-[#00274C]/15 bg-white p-5 sm:p-7">
+        <section className="premium-pass p-5 sm:p-7">
           <p className="text-sm font-semibold text-emerald-700">✓ {t.confirmed}</p>
           <p className="mt-4 text-xs font-semibold uppercase tracking-wider">{t.code}</p>
           <p className="mt-1 select-all break-all font-mono text-3xl font-bold tracking-wider">{status.checkInCode}</p>
           <p className="mt-2 text-sm">{t.show}</p>
-          <button type="button" onClick={()=>void copyCode()} className={"mt-4 "+action}>{copyState==="copied"?t.copied:t.copy}</button>
-          <p aria-live="polite" className="mt-1 text-xs">{copyState==="failed"?t.copyFailed:""}</p>
-          <button type="button" className={"mt-4 ml-2 "+action} onClick={()=>{try{sessionStorage.setItem("maize-last-visit",patientId);setCopyState("idle");}catch{}}}>{language==="es"?"Guardar visita en esta pestaña":"Save visit in this tab"}</button>
           <p className="mt-4 text-xs text-[#00274C]/70">{t.arrived}: {date(status.arrivedAt)}</p>
+          <div className="premium-pass-cut mt-5 pt-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+              <button type="button" onClick={() => void copyCode()} className={action + " min-h-11"}>
+                {copyState === "copied" ? t.copied : t.copy}
+              </button>
+              <button
+                type="button"
+                className={action + " min-h-11"}
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem("maize-last-visit", patientId);
+                    setCopyState("idle");
+                  } catch {}
+                }}
+              >
+                {language === "es" ? "Guardar visita en esta pestaña" : "Save visit in this tab"}
+              </button>
+            </div>
+            <p aria-live="polite" className="mt-2 text-xs empty:mt-0">{copyState === "failed" ? t.copyFailed : ""}</p>
+          </div>
         </section>
-        <section aria-live="polite" className="rounded-3xl bg-[#00274C] p-6 text-white sm:p-8">
+        <section aria-live="polite" className="premium-navy p-6 sm:p-8">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#FFCB05]">{t.now}</p>
           <h2 className="mt-3 font-serif text-3xl">{status.reviewing?t.reviewing:labels[status.status]??status.status}</h2>
           {status.queuePosition!==null?<div className="mt-5 grid grid-cols-2 gap-4">
@@ -100,7 +114,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           {status.statusPageText?<div className="mt-4 border-t border-white/20 pt-3 text-sm leading-relaxed">{language==="es"?<p className="mb-1 text-xs text-white/75">{t.original}</p>:null}<p>{status.statusPageText}</p></div>:null}
         </section>
       </div>
-      <section className="mt-6 rounded-3xl border border-[#00274C]/15 bg-white p-6 sm:p-8 print:hidden">
+      <section className="premium-card mt-6 p-6 sm:p-8 print:hidden">
         <h2 className="font-serif text-2xl">{t.timeline}</h2>
         <ol className="mt-6">
           {status.timeline.map((item,i)=><li key={item.status} aria-current={item.state==="current"?"step":undefined} className="relative flex min-h-20 gap-4 pb-5 last:min-h-0 last:pb-0">
@@ -110,7 +124,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           </li>)}
         </ol>
       </section>
-      {status.status==="completed"||status.avs?<section className="mt-6 rounded-3xl border border-[#00274C]/15 bg-white p-6 sm:p-8 print:mt-0 print:border-0 print:p-0">
+      {status.status==="completed"||status.avs?<section className="premium-card premium-document mt-6 p-6 sm:p-8 print:mt-0 print:border-0 print:p-0">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl">{t.summary}</h2>{status.avs?<span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{t.approved}</span>:null}</div>
         {status.avs?<>
           <p className="mt-2 text-sm text-[#00274C]/70">{status.name} · {status.checkInCode}{status.summaryApprovedAt?" · "+date(status.summaryApprovedAt):""}</p>
@@ -127,3 +141,4 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
     </>}
   </main>;
 }
+
