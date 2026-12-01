@@ -43,6 +43,67 @@ for (const side of ["right","left"] as const) {
 const radians = (angle: number) => angle * Math.PI / 180;
 const normalize = (angle: number) => ((angle % 360) + 360) % 360;
 
+
+type Ring = readonly [y: number, x: number, width: number, depth: number, z?: number];
+type Surface = { a: Ring; b: Ring; region: (theta: number) => string };
+const surfaces: Surface[] = [];
+function addSurface(rings: readonly Ring[], region: (y: number, theta: number) => string) {
+  for (let i=0; i<rings.length-1; i++) {
+    const a=rings[i], b=rings[i+1];
+    surfaces.push({a,b,region:theta=>region((a[0]+b[0])/2,theta)});
+  }
+}
+// Continuous cross sections: shoulder girdle, rib cage, waist and pelvis.
+addSurface([
+  [72,0,10,10],[78,0,24,13],[86,0,36,17],[97,0,35,20],
+  [112,0,32,20],[121,0,30,18],[134,0,26,16],[151,0,24,15],
+  [164,0,24,16],[180,0,29,18],[194,0,31,19],[204,0,25,16],[211,0,15,12],
+], (y,t)=>{
+  const front=Math.cos(t)>=0;
+  if(y<121) return front?"chest":"upper-back";
+  if(y<151) return front?(Math.abs(Math.sin(t))>.45?(Math.sin(t)<0?"right":"left")+"-upper-abdomen":"upper-abdomen"):"mid-back";
+  if(y<180) return front?(Math.abs(Math.sin(t))>.45?(Math.sin(t)<0?"right":"left")+"-lower-abdomen":"lower-abdomen"):"lower-back";
+  if(Math.abs(Math.sin(t))>.7) return (Math.sin(t)<0?"right":"left")+"-hip";
+  return front?"pelvis":"buttocks";
+});
+// Smooth limb profiles with shared boundaries instead of separate bubbles.
+for(const side of ["right","left"] as const) {
+  const sign=side==="right"?-1:1;
+  const rings=(rows:readonly Ring[])=>rows.map(([y,x,w,d,z])=>[y,x*sign,w,d,z] as Ring);
+  addSurface(rings([
+    [82,32,8,10],[89,39,12,13],[100,43,12,12],[113,46,11,11],
+    [132,49,9,9],[143,51,8,8],[153,53,8,8],[165,55,9,9],
+    [181,58,7,7],[195,60,5,6],[202,61,5,6],[208,63,8,5],
+    [220,64,7,4],[229,63,3,3],
+  ]),(y)=>side+"-"+(y<100?"shoulder":y<143?"upper-arm":y<153?"elbow":y<195?"forearm":y<202?"wrist":"hand"));
+  addSurface(rings([
+    [194,16,15,15],[207,17,16,16],[225,18,15,15],[248,18,12,12],
+    [262,18,10,10],[278,18,10,10],[289,18,11,12],[305,18,11,11],
+    [322,18,7,8],[334,18,6,7],[341,18,8,12,4],[350,18,10,17,7],
+    [355,18,8,14,8],
+  ]),(y)=>side+"-"+(y<262?"thigh":y<278?"knee":y<334?"lower-leg":y<341?"ankle":"foot"));
+}
+addSurface([[55,0,10,10],[64,0,9,9],[74,0,11,10],[80,0,15,12]],()=>"neck");
+addSurface([[10,0,3,4],[14,0,12,13],[23,0,17,17],[37,0,18,18],[47,0,15,15],[55,0,11,12],[59,0,6,7]],(y,t)=>y>=37&&Math.cos(t)>.55?"face":"head");
+
+function meshAt(rotation:number) {
+  const c=Math.cos(rotation),s=Math.sin(rotation);
+  function point(r:Ring,t:number) {
+    const [y,x,w,d,z=0]=r;
+    const px=x+w*Math.sin(t),pz=z+d*Math.cos(t);
+    return {x:120+px*c+pz*s,y,depth:pz*c-px*s};
+  }
+  return surfaces.flatMap(({a,b,region},i)=>Array.from({length:32},(_,j)=>{
+    const t=j*Math.PI/16, u=(j+1)*Math.PI/16, mid=(t+u)/2;
+    const facing=Math.cos(mid+rotation);
+    if(facing<=0) return null;
+    const pts=[point(a,t),point(a,u),point(b,u),point(b,t)];
+    const light=Math.max(0,Math.cos(mid+rotation+.55));
+    const depth=pts.reduce((sum,p)=>sum+p.depth,0)/4;
+    return {key:i+"-"+j,region:region(mid),depth,light,points:pts.map(p=>p.x.toFixed(2)+","+p.y.toFixed(2)).join(" ")};
+  })).filter(p=>p!==null).sort((a,b)=>a.depth-b.depth);
+}
+
 export function BodyMap({view,selected,onSelect,onViewChange}: {
   view: "front" | "back";
   selected: string | null;
@@ -53,13 +114,7 @@ export function BodyMap({view,selected,onSelect,onViewChange}: {
   const drag = useRef<{x:number; angle:number; moved:boolean} | null>(null);
   const lastDrag = useRef(false);
   const angle = radians(rotation);
-  const c = Math.cos(angle), s = Math.sin(angle);
-  const visible = parts.filter(p => !p.side || (p.side === "front" ? c >= 0 : c < 0));
-  const projected = visible.map(p => ({
-    ...p, screenX: 120 + p.x*c + p.z*s,
-    depth: p.z*c-p.x*s,
-    width: Math.sqrt(p.rx*p.rx*c*c+p.rz*p.rz*s*s),
-  })).sort((a,b)=>a.depth-b.depth);
+  const mesh=meshAt(angle);
   function rotate(value:number) {
     const next = normalize(value);
     setRotation(next);
@@ -94,19 +149,16 @@ export function BodyMap({view,selected,onSelect,onViewChange}: {
       <div className="mt-3 rounded-2xl bg-gradient-to-b from-slate-100 to-white p-2">
         <svg viewBox="0 0 240 370" className="mx-auto h-[380px] w-full max-w-[270px] touch-none select-none cursor-grab active:cursor-grabbing" aria-label="Rotatable body model. Drag horizontally to rotate, or select a body region below."
           onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onPointerLeave={()=>{if(!drag.current?.moved)drag.current=null;}}>
-          <defs>
-            <radialGradient id="body-shade" cx="33%" cy="28%" r="75%"><stop offset="0%" stopColor="#f8fafc"/><stop offset="55%" stopColor="#cbd5e1"/><stop offset="100%" stopColor="#8194aa"/></radialGradient>
-            <radialGradient id="body-selected" cx="32%" cy="25%" r="78%"><stop offset="0%" stopColor="#fff5b3"/><stop offset="55%" stopColor="#ffcb05"/><stop offset="100%" stopColor="#d29a00"/></radialGradient>
-          </defs>
-          <ellipse cx="120" cy="359" rx="45" ry="5" fill="#00274C" opacity=".1"/>
-          {projected.map(p=>(
-            <ellipse key={p.id} cx={p.screenX} cy={p.y} rx={p.width} ry={p.ry}
-              fill={selected===p.id?"url(#body-selected)":"url(#body-shade)"}
-              stroke={selected===p.id?"#00274C":"#64748b"} strokeWidth={selected===p.id?2:0.65}
-              onClick={()=>{if(!lastDrag.current)onSelect(p.id);}} className="cursor-pointer">
-              <title>{p.label}</title>
-            </ellipse>
-          ))}
+          <ellipse cx="120" cy="359" rx="43" ry="5" fill="#00274C" opacity=".09"/>
+          {mesh.map(p=>{
+            const active=selected===p.region;
+            const shade=Math.round(145+75*p.light);
+            const fill=active?"rgb("+Math.round(202+53*p.light)+","+Math.round(153+50*p.light)+",22)":"rgb("+shade+","+Math.min(255,shade+10)+","+Math.min(255,shade+23)+")";
+            return <polygon key={p.key} points={p.points} fill={fill} stroke={fill} strokeWidth=".65"
+              onClick={()=>{if(!lastDrag.current)onSelect(p.region);}} className="cursor-pointer">
+              <title>{parts.find(part=>part.id===p.region)?.label ?? p.region}</title>
+            </polygon>;
+          })}
         </svg>
         <p className="text-center text-xs text-[#00274C]/70">Drag left or right to rotate · Tap to select</p>
       </div>
