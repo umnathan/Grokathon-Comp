@@ -773,6 +773,61 @@ Before it changes any row:
 
 A successful call sets the patient to `called`, the room to `occupied`, the provider to `with_patient`, and writes `patient.called` and `room.occupied`. The response includes `roomId` and `roomName`.
 
+### GET /api/staff/board
+
+Live board for `/staff`. CamelCase JSON. Writes nothing. `queuePosition` is computed here and is not stored.
+
+The list is patients whose status is `checked_in`, `triaging`, `waiting`, `called`, `in_progress`, or `escalated`. `completed` and `left` are terminal and are left off this list. Order is the board order above. `queueGroup` is `unacknowledged_red_flag`, `acknowledged_red_flag`, or `standard`. A red flag counts as unacknowledged when its `RedFlagAcknowledgement.acknowledgedAt` is null, or when `redFlags` contains a phrase with no acknowledged row. Timestamps are ISO-8601 UTC. `disclaimer` is the patient-facing line.
+
+`GET /api/staff/patients/:id` returns that same patient object for any status, including a terminal visit, plus the visit's events. `queuePosition` is null when that patient is not on the live board.
+
+```json
+{
+  "generatedAt": "2026-12-02T19:12:00.000Z",
+  "disclaimer": "This is not a diagnosis. If this is an emergency call 911.",
+  "patients": [
+    {
+      "queuePosition": 1,
+      "queueGroup": "unacknowledged_red_flag",
+      "id": "pat_syn_alex",
+      "visitId": "visit_syn_alex",
+      "name": "Alex Rivera (synthetic)",
+      "age": 34,
+      "checkInCode": "MAIZE-1042",
+      "symptoms": "Chest tightness walking up stairs since this morning",
+      "bodyArea": "chest",
+      "bodyView": "front",
+      "status": "escalated",
+      "arrivedAt": "2026-12-02T19:00:00.000Z",
+      "esiLevel": 2,
+      "esiLevelOriginal": 2,
+      "esiLabel": "Very soon",
+      "esiSource": "fallback",
+      "triageReason": "Exertional chest pain should be reviewed promptly. Queue as ESI 2. This is not a diagnosis.",
+      "waitEstimateMin": 10,
+      "recommendedRole": "physician",
+      "statusPageText": "Very soon. A clinician will review this promptly. This is not a diagnosis. If this is an emergency call 911.",
+      "escalate": true,
+      "redFlags": ["exertional chest pain"],
+      "redFlagAcks": [
+        {
+          "flag": "exertional chest pain",
+          "acknowledgedBy": null,
+          "acknowledgedAt": null
+        }
+      ],
+      "unacknowledgedRedFlags": ["exertional chest pain"],
+      "roomId": null,
+      "roomName": null,
+      "providerId": null,
+      "providerName": null
+    }
+  ]
+}
+```
+
+The example is one pinned row. The seed's four waiting patients have empty `redFlags` and `queueGroup` `standard`.
+
 ## 8. Patient status GET and the after-visit summary
 
 `GET /api/patients/:id` always includes `roomId` and `roomName`. Both are JSON null when the patient has no room. `roomName` is `Room.name`.
