@@ -10,7 +10,7 @@ All examples are fictional. Synthetic patients and staff only. Never commit real
 
 ## App and environment
 
-One Next.js app (TypeScript, Tailwind, App Router) in `maize-urgent-care/`: patient routes and a `/staff` route group. Prisma uses **SQLite locally** and **Postgres (Neon) in production**. Same schema in both. Prisma `enum`s are strings on SQLite and enums on Postgres. `Json` is JSON text on SQLite and `jsonb` on Postgres.
+One Next.js app (TypeScript, Tailwind, App Router) in `maize-urgent-care/`: patient routes and a `/staff` route group. Prisma uses **Postgres** locally and on Neon. `DATABASE_URL` is the pooled connection. `DIRECT_URL` is the direct connection Prisma uses for migrations.
 
 Prisma fields are camelCase. Webhook and callback JSON is snake_case. `GET /api/patients/:id` uses the camelCase keys `roomId` and `roomName` (see Patient status GET).
 
@@ -18,7 +18,8 @@ Env var names, and no others:
 
 | Name | Use |
 | --- | --- |
-| `DATABASE_URL` | SQLite file locally, Postgres connection string in production |
+| `DATABASE_URL` | Pooled Postgres URL (Neon pooler, or the same URL as `DIRECT_URL` locally) |
+| `DIRECT_URL` | Direct Postgres URL for migrations. On Neon, the non-pooled host |
 | `APP_BASE_URL` | Public origin with no trailing slash. Callback URLs are `${APP_BASE_URL}` plus the path |
 | `GROKBOT_TRIAGE_WEBHOOK_URL` | Workflow 1. Grok Comp Bot 1 |
 | `GROKBOT_DISCHARGE_WEBHOOK_URL` | Workflow 2. Grok Comp Bot 2 |
