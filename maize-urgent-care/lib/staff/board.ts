@@ -48,6 +48,7 @@ export function toBoardPatient(
   return {
     queuePosition,
     locationId: row.locationId,
+    careFocus: row.careFocus,
     locationName: findMaizeLocation(row.locationId)?.name.en,
     queueGroup: queueGroup(rank),
     id: row.id,

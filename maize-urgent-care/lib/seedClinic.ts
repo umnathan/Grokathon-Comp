@@ -127,18 +127,22 @@ export async function seedClinic(): Promise<{
     data: [
       {
         id: PROV_SYN_LEE,
+        careFocuses: ["general", "pediatric"],
         name: "Dr. Lee (synthetic)",
         role: "physician",
         status: "available",
       },
       {
         id: PROV_SYN_PATEL,
+        careFocuses: ["general", "injury"],
         name: "Dr. Patel (synthetic)",
         role: "physician",
         status: "available",
       },
-      { id: "prov_syn_east", locationId: "east", name: "Dr. Morgan (synthetic)", role: "physician" },
-      { id: "prov_syn_west", locationId: "west", name: "Dr. Brooks (synthetic)", role: "physician", status: "with_patient" },
+      { id: "prov_syn_east", locationId: "east", name: "Dr. Morgan (synthetic)", role: "physician", careFocuses: ["general", "pediatric"] },
+      { id: "prov_syn_west", locationId: "west", name: "Dr. Brooks (synthetic)", role: "physician", careFocuses: ["general", "injury"], status: "with_patient" },
+      { id: "prov_syn_east_injury", locationId: "east", name: "Dr. Rivera (synthetic)", role: "physician", careFocuses: ["general", "injury"] },
+      { id: "prov_syn_west_pediatric", locationId: "west", name: "Dr. Singh (synthetic)", role: "physician", careFocuses: ["general", "pediatric"] },
     ],
   });
 

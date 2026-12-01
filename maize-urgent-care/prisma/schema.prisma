@@ -115,6 +115,7 @@ model Patient {
   escalateAcknowledgedBy String?
   triageReason           String?
   recommendedRole        String?
+  careFocus              String?
   waitEstimateMin        Int?
   waitLow                Int?
   waitHigh               Int?
@@ -168,6 +169,7 @@ model Provider {
   locationId     String         @default("central")
   name           String
   role           String
+  careFocuses    String[]       @default(["general"])
   status         ProviderStatus @default(available)
   lateMinutes    Int?
   expectedBackAt DateTime?

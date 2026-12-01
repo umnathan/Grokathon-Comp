@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import type { StaffEventJson, StaffPatientResponse } from "@/lib/staff/boardOrder";
+import { CARE_FOCUS } from "@/lib/careFocus";
 
 import { sendJson } from "./api-client";
 import { asRecord, formatWhen, statusLabel } from "./format";
@@ -112,7 +113,7 @@ export function VisitDetail({ patientId }: { patientId: string }) {
           {error}
         </p>
         <p className="mt-4">
-          <Link href="/staff" className="text-sm font-semibold underline">
+          <Link href="/staff/board" className="text-sm font-semibold underline">
             Back to the board
           </Link>
         </p>
@@ -133,12 +134,19 @@ export function VisitDetail({ patientId }: { patientId: string }) {
   return (
     <div>
       <p>
-        <Link href="/staff" className="text-sm font-semibold underline decoration-[#00274c]/40 underline-offset-4">
+        <Link href="/staff/board" className="text-sm font-semibold underline decoration-[#00274c]/40 underline-offset-4">
           Back to the board
         </Link>
       </p>
       <h1 className="mt-3 text-2xl font-semibold">{patient.name}</h1>
       {patient.locationName ? <p className="mt-1 text-sm">{patient.locationName}</p> : null}
+      <CareFocusControl
+        key={`${patient.id}:${patient.careFocus}`}
+        current={patient.careFocus}
+        editable={["checked_in", "triaging", "waiting", "escalated"].includes(patient.status)}
+        pending={pending}
+        onSave={(careFocus) => void run("care-focus", `/api/staff/patients/${patient.id}`, "PATCH", { careFocus })}
+      />
       <p className="mt-2 text-sm text-[#00274c]/75">
         Red flags and ESI stay on the live board. This page starts, completes, and closes the visit.
         The summary stays hidden from the patient until it is approved. Refreshes every 3 seconds.
@@ -267,6 +275,36 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         )}
       </section>
     </div>
+  );
+}
+
+function CareFocusControl({ current, editable, pending, onSave }: {
+  current: string | null;
+  editable: boolean;
+  pending: string | null;
+  onSave: (value: string | null) => void;
+}) {
+  const [selection, setSelection] = useState(current ?? "");
+  if (!editable) return null;
+  return (
+    <form className="mt-4 rounded-xl border border-[#00274c]/15 bg-white px-4 py-3" onSubmit={(event) => {
+      event.preventDefault();
+      onSave(selection || null);
+    }}>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1 text-sm font-semibold">
+          Demo care focus
+          <select className="rounded-lg border border-slate-300 bg-white px-3 py-2" value={selection} onChange={(event) => setSelection(event.target.value)}>
+            <option value="">No preference · general care</option>
+            {Object.entries(CARE_FOCUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <button type="submit" disabled={pending !== null || selection === (current ?? "")} className="rounded-full bg-[#00274c] px-4 py-2 text-sm font-semibold text-[#ffcb05] disabled:opacity-60">
+          {pending === "care-focus" ? "Saving…" : "Save care focus"}
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-[#00274c]/75">Call next matches this preference to fictional staff at this clinic.</p>
+    </form>
   );
 }
 

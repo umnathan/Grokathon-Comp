@@ -10,7 +10,9 @@ import { Prisma, TaskType } from "@prisma/client";
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
 import { withIdempotency } from "@/lib/idempotency";
+import type { LocationId } from "@/lib/locations";
 import { PROV_SYN_LEE, ROOM_SYN_3 } from "@/lib/seedIds";
+import { eventLocation } from "@/lib/staff/location";
 import { postGrokWebhook } from "@/lib/webhooks";
 
 export class ScenarioError extends Error {
@@ -189,11 +191,12 @@ export async function runProviderLate(providerId = PROV_SYN_LEE, minutes = 30) {
       where: { providerId, locationId: provider.locationId, status: { in: ["waiting", "escalated", "called"] } },
       orderBy: { arrivedAt: "asc" },
     });
+    const primary = affected[0];
     const alternate = await prisma.provider.findFirst({
-      where: { id: { not: providerId }, locationId: provider.locationId, status: "available" },
+      where: { id: { not: providerId }, locationId: provider.locationId, status: "available",
+        careFocuses: { has: primary?.careFocus ?? "general" } },
       orderBy: { name: "asc" },
     });
-    const primary = affected[0];
     const issue = `${provider.name} is ${minutes} minutes late`;
     const why = primary ? `${primary.name} is waiting on that provider.` : `No patient is currently assigned to ${provider.name}.`;
     const action = alternate && primary
@@ -831,8 +834,9 @@ export async function approveScenarioTask(taskId: string, note: string) {
   if (task.type === "reassign_provider") {
     const toId = typeof payload.to_provider_id === "string" ? payload.to_provider_id : "";
     const provider = toId ? await prisma.provider.findUnique({ where: { id: toId } }) : null;
-    const patient = await prisma.patient.findUnique({ where: { id: patientId }, select: { locationId: true } });
-    if (!provider || provider.status !== "available" || provider.locationId !== patient?.locationId) {
+    const patient = await prisma.patient.findUnique({ where: { id: patientId }, select: { locationId: true, careFocus: true } });
+    if (!provider || provider.status !== "available" || provider.locationId !== patient?.locationId ||
+      !provider.careFocuses.includes(patient?.careFocus ?? "general")) {
       throw new ScenarioError(409, { error: "provider_unavailable", message: "That provider is not available at the patient’s clinic." });
     }
     await prisma.patient.update({ where: { id: patientId }, data: { providerId: provider.id } });
@@ -921,18 +925,30 @@ export async function rejectScenarioTask(taskId: string, note: string) {
   return { task_id: taskId, status: "rejected" as const, applied: null, replayed: false };
 }
 
-export async function getPulse() {
-  const [events, tasks, providers, rooms, patients, drafted] = await Promise.all([
+export async function getPulse(locationId?: LocationId) {
+  const [recentEvents, allTasks, providers, rooms, patients, drafted] = await Promise.all([
     prisma.event.findMany({ orderBy: { occurredAt: "desc" }, take: 80 }),
     prisma.task.findMany({ orderBy: { createdAt: "desc" } }),
     prisma.provider.findMany(),
     prisma.room.findMany(),
     prisma.patient.findMany(),
-    prisma.event.findFirst({ where: { type: "avs.drafted" }, orderBy: { occurredAt: "desc" } }),
+    prisma.event.findFirst({ where: { type: "avs.drafted", ...(locationId ? { patient: { locationId } } : {}) }, orderBy: { occurredAt: "desc" } }),
   ]);
   const providerById = new Map(providers.map((provider) => [provider.id, provider]));
   const roomById = new Map(rooms.map((room) => [room.id, room]));
   const patientById = new Map(patients.map((patient) => [patient.id, patient]));
+  function locationForEvent(event: (typeof recentEvents)[number]) {
+    return eventLocation(event.payload, patientById.get(event.patientId ?? "")?.locationId,
+      roomById.get(event.roomId ?? "")?.locationId, providerById.get(event.providerId ?? "")?.locationId);
+  }
+  function locationForTask(task: (typeof allTasks)[number]) {
+    const payload = payloadOf(task.payload);
+    return eventLocation(payload, patientById.get(task.patientId ?? String(payload.patient_id ?? ""))?.locationId,
+      roomById.get(String(payload.from_room_id ?? ""))?.locationId,
+      providerById.get(String(payload.from_provider_id ?? ""))?.locationId);
+  }
+  const events = locationId ? recentEvents.filter((event) => locationForEvent(event) === locationId) : recentEvents;
+  const tasks = locationId ? allTasks.filter((task) => locationForTask(task) === locationId) : allTasks;
   const items: Record<string, unknown>[] = [];
   const used = new Set<string>();
 
@@ -941,23 +957,23 @@ export async function getPulse() {
     const task = tasks.find((item) => item.type === "reassign_provider" && payloadOf(item.payload).from_provider_id === late.providerId);
     if (!task || task.status === "pending") {
       if (task) used.add(task.id);
-      items.push(card(late.type, payloadOf(late.payload), task ?? null));
+      items.push({ ...card(late.type, payloadOf(late.payload), task ?? null), location_id: locationForEvent(late) });
     }
   }
   const down = events.find((event) => event.type === "room.down");
   if (down?.roomId && roomById.get(down.roomId)?.status === "down") {
-    items.push(card(down.type, payloadOf(down.payload), null));
+    items.push({ ...card(down.type, payloadOf(down.payload), null), location_id: locationForEvent(down) });
   }
   const noShow = events.find((event) => event.type === "patient.no_show");
   if (noShow?.patientId && patientById.get(noShow.patientId)?.status === "left") {
     const calledNext = events.some(
-      (event) => event.type === "patient.called" && event.occurredAt > noShow.occurredAt,
+      (event) => event.type === "patient.called" && event.occurredAt > noShow.occurredAt && locationForEvent(event) === locationForEvent(noShow),
     );
     const stillWaiting = patients.some(
-      (patient) => patient.status === "waiting" || patient.status === "escalated",
+      (patient) => patient.locationId === locationForEvent(noShow) && (patient.status === "waiting" || patient.status === "escalated"),
     );
     if (!calledNext && stillWaiting) {
-      items.push(card(noShow.type, payloadOf(noShow.payload), null));
+      items.push({ ...card(noShow.type, payloadOf(noShow.payload), null), location_id: locationForEvent(noShow) });
     }
   }
   const noResponse = events.find((event) => event.type === "patient.no_response");
@@ -965,20 +981,20 @@ export async function getPulse() {
     const task = tasks.find((item) => item.type === "mark_no_show" && item.patientId === noResponse.patientId);
     if (!task || task.status === "pending") {
       if (task) used.add(task.id);
-      items.push(card(noResponse.type, payloadOf(noResponse.payload), task ?? null));
+      items.push({ ...card(noResponse.type, payloadOf(noResponse.payload), task ?? null), location_id: locationForEvent(noResponse) });
     }
   }
   const longWait = events.find((event) => event.type === "long_wait");
   if (longWait?.patientId && ["waiting", "escalated"].includes(patientById.get(longWait.patientId)?.status ?? "")) {
     const task = tasks.find((item) => item.type === "offer_reschedule" && item.patientId === longWait.patientId && item.status === "pending");
     if (task) used.add(task.id);
-    items.push(card(longWait.type, payloadOf(longWait.payload), task ?? null));
+    items.push({ ...card(longWait.type, payloadOf(longWait.payload), task ?? null), location_id: locationForEvent(longWait) });
   }
   const drift = events.find((event) => event.type === "estimate_drift");
   if (drift?.patientId) {
     const patient = patientById.get(drift.patientId);
     if (patient && patient.lastSentWaitMin !== patient.waitEstimateMin) {
-      items.push(card(drift.type, payloadOf(drift.payload), null));
+      items.push({ ...card(drift.type, payloadOf(drift.payload), null), location_id: locationForEvent(drift) });
     }
   }
 
@@ -996,13 +1012,14 @@ export async function getPulse() {
       task_type: task.type,
       patient_id: task.patientId,
       origin: "automated",
+      location_id: locationForTask(task),
     });
   }
 
   const draftedPayload = payloadOf(drafted?.payload ?? null);
   return {
     call_next_recommendation: typeof draftedPayload.call_next_reason === "string" ? draftedPayload.call_next_reason : null,
-    items,
+    items: items.sort((a, b) => Number(b.task_status === "pending" && b.approval_required === true) - Number(a.task_status === "pending" && a.approval_required === true)),
   };
 }
 

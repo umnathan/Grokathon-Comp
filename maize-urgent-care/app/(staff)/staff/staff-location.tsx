@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { findMaizeLocation, MAIZE_LOCATIONS, type LocationId } from "@/lib/locations";
 
 type StaffLocation = LocationId | "all";
@@ -18,10 +18,10 @@ export function StaffLocationProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, []);
 
-  function chooseLocation(value: StaffLocation) {
+  const chooseLocation = useCallback((value: StaffLocation) => {
     setSelection(value);
     try { sessionStorage.setItem(STORAGE_KEY, value); } catch {}
-  }
+  }, []);
 
   return <LocationContext.Provider value={{ selection, setSelection: chooseLocation }}>{children}</LocationContext.Provider>;
 }

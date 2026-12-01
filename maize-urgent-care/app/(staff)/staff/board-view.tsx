@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ESI_LABELS } from "@/lib/copy";
+import { CARE_FOCUS, isCareFocus } from "@/lib/careFocus";
+import { findMaizeLocation } from "@/lib/locations";
 import { useStaffLocation } from "./staff-location";
 import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardOrder";
 
@@ -20,6 +22,7 @@ const outlineButton =
   "rounded-full border border-[#00274c] bg-white px-4 py-2 text-sm font-semibold text-[#00274c] disabled:opacity-60";
 
 const ESI_OPTIONS = [1, 2, 3, 4, 5] as const;
+const BOARD_RETURN_KEY = "maize-staff-board-return";
 
 type ActivityEvent = { id: string; type: string; actor: string; occurredAt: string };
 
@@ -92,7 +95,7 @@ function ClinicOverview({ board, reloadToken, locationScoped }: { board: BoardRe
 }
 
 export function StaffBoard() {
-  const { location } = useStaffLocation();
+  const { location, selection, setSelection } = useStaffLocation();
   const [board, setBoard] = useState<BoardResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [staffName, setStaffName] = useState("Front desk (synthetic)");
@@ -105,6 +108,35 @@ export function StaffBoard() {
   const [reloadToken, setReloadToken] = useState(0);
   const [refreshRequested, setRefreshRequested] = useState(false);
   const [search, setSearch] = useState("");
+  const returnScroll = useRef<number | null>(null);
+  const boardReady = board !== null;
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(BOARD_RETURN_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(BOARD_RETURN_KEY);
+      const saved = JSON.parse(raw) as { search?: string; selection?: string; scroll?: number };
+      setSearch(typeof saved.search === "string" ? saved.search : "");
+      setSelection(findMaizeLocation(saved.selection)?.id ?? "all");
+      if (typeof saved.scroll === "number") returnScroll.current = saved.scroll;
+    } catch {}
+  }, [setSelection]);
+
+  useEffect(() => {
+    if (!boardReady || returnScroll.current === null) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: returnScroll.current ?? 0, behavior: "instant" });
+      returnScroll.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [boardReady]);
+
+  function saveBoardPosition() {
+    try {
+      sessionStorage.setItem(BOARD_RETURN_KEY, JSON.stringify({ selection, search, scroll: window.scrollY }));
+    } catch {}
+  }
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
@@ -348,11 +380,12 @@ export function StaffBoard() {
             <h2 className="text-sm font-semibold uppercase tracking-wide text-[#00274c]/70">
               {GROUP_LABEL[group.group]}
             </h2>
-            <div className="mt-3 space-y-4">
+            <div className="mt-2 space-y-2">
               {group.patients.map((patient) => (
                 <PatientCard
                   key={patient.id}
                   patient={patient}
+                  onViewVisit={saveBoardPosition}
                   pinned={group.group === "unacknowledged_red_flag"}
                   draftEsi={draftEsi[patient.id] ?? (patient.esiLevel == null ? "" : String(patient.esiLevel))}
                   onDraftEsi={(value) =>
@@ -390,7 +423,6 @@ export function StaffBoard() {
     </div>
   );
 }
-
 function groupPatients(patients: BoardPatient[]): { group: QueueGroup; patients: BoardPatient[] }[] {
   const groups: { group: QueueGroup; patients: BoardPatient[] }[] = [];
   for (const patient of patients) {
@@ -406,6 +438,7 @@ function groupPatients(patients: BoardPatient[]): { group: QueueGroup; patients:
 
 function PatientCard({
   patient,
+  onViewVisit,
   pinned,
   draftEsi,
   onDraftEsi,
@@ -420,6 +453,7 @@ function PatientCard({
   onLeft,
 }: {
   patient: BoardPatient;
+  onViewVisit: () => void;
   pinned: boolean;
   draftEsi: string;
   onDraftEsi: (value: string) => void;
@@ -434,43 +468,45 @@ function PatientCard({
   onLeft: () => void;
 }) {
   const esiKey = `esi:${patient.id}`;
-  const cardPending = pending != null && pending.includes(patient.id);
+  const cardPending = pending !== null;
 
   return (
     <article
-      className={`rounded-2xl border bg-white p-5 ${
+      className={`rounded-xl border bg-white px-4 py-3 ${
         pinned ? "border-[#ffcb05] shadow-[inset_4px_0_0_#ffcb05]" : "border-[#00274c]/15"
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] lg:items-start">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#00274c]/60">
-            Queue {patient.queuePosition}
-          </p>
-          <h3 className="mt-1 text-xl font-semibold">{patient.name}</h3>
-          {patient.locationName ? <p className="mt-1 text-sm">{patient.locationName}</p> : null}
-          <p className="mt-1 text-sm text-[#00274c]/80">
-            {patient.age != null ? `Age ${patient.age} · ` : ""}
-            {statusLabel(patient.status)} · Arrived {formatWhen(patient.arrivedAt)} ET
-            {patient.checkInCode ? ` · ${patient.checkInCode}` : ""}
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="break-words font-semibold">{patient.name}</h3>
+            <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold">{statusLabel(patient.status)}</span>
+            <span className="rounded-full bg-[#00274c] px-2 py-1 text-xs font-semibold text-[#ffcb05]">ESI {patient.esiLevel ?? "—"}</span>
+          </div>
+          <p className="mt-1 text-xs text-[#00274c]/75">{patient.locationName}{patient.queuePosition != null ? ` · Queue ${patient.queuePosition}` : ""} · {patient.checkInCode}</p>
+          {isCareFocus(patient.careFocus) ? <p className="mt-1 text-xs font-medium">{CARE_FOCUS[patient.careFocus]}</p> : null}
+        </div>
+        <div className="text-sm">
+          <p className="font-medium">{patient.roomName ?? "No room assigned"}</p>
+          <p className="text-[#00274c]/75">
+            {patient.waitEstimateMin != null && ["waiting", "escalated"].includes(patient.status) ? `Est. wait ${patient.waitEstimateMin} min · ` : ""}
+            Arrived {formatWhen(patient.arrivedAt)} ET
           </p>
         </div>
-        <EsiBadge level={patient.esiLevel} label={patient.esiLabel} />
+        <div className="flex flex-wrap items-center gap-2">
+          {!pinned && patient.status === "called" ? (
+            <button type="button" className={blueButton} disabled={cardPending} onClick={onStart}>
+              {pending === `start:${patient.id}` ? "Starting…" : "Start visit"}
+            </button>
+          ) : null}
+          {!pinned && patient.status === "in_progress" ? (
+            <button type="button" className={blueButton} disabled={cardPending} onClick={onComplete}>
+              {pending === `complete:${patient.id}` ? "Completing…" : "Complete visit"}
+            </button>
+          ) : null}
+          <Link href={`/staff/patients/${patient.id}`} onClick={onViewVisit} className="px-2 py-2 text-sm font-semibold underline underline-offset-4">View visit</Link>
+        </div>
       </div>
-
-      <p className="mt-4 text-sm leading-relaxed">{patient.symptoms}</p>
-      <p className="mt-3 text-sm leading-relaxed">
-        <span className="font-semibold">Triage. </span>
-        {patient.triageReason ?? "No triage note yet."}
-      </p>
-      <p className="mt-2 text-sm">
-        <span className="font-semibold">Wait. </span>
-        {patient.waitEstimateMin != null
-          ? `About ${patient.waitEstimateMin} min`
-          : "Not estimated"}
-        {patient.roomName ? ` · ${patient.roomName}` : ""}
-        {patient.providerName ? ` · ${patient.providerName}` : ""}
-      </p>
 
       {pinned ? (
         <div className="mt-4 rounded-xl bg-[#ffcb05] px-4 py-3 text-[#00274c]">
@@ -501,6 +537,11 @@ function PatientCard({
         </div>
       ) : null}
 
+      <details className="mt-2">
+        <summary className="w-fit cursor-pointer py-1 text-sm font-medium">More options</summary>
+        <p className="mt-2 text-sm">{patient.symptoms}</p>
+        <p className="mt-1 text-sm"><strong>Triage</strong> · {patient.triageReason ?? "No triage note yet."}</p>
+        {patient.providerName ? <p className="mt-1 text-sm"><strong>Provider</strong> · {patient.providerName}</p> : null}
       {patient.redFlagAcks.some((ack) => ack.acknowledgedAt) ? (
         <ul className="mt-3 space-y-1 text-sm text-[#00274c]/80">
           {patient.redFlagAcks
@@ -550,16 +591,6 @@ function PatientCard({
       ) : null}
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        {patient.status === "called" ? (
-          <button type="button" className={blueButton} disabled={cardPending} onClick={onStart}>
-            {pending === `start:${patient.id}` ? "Starting…" : "Start visit"}
-          </button>
-        ) : null}
-        {patient.status === "in_progress" ? (
-          <button type="button" className={blueButton} disabled={cardPending} onClick={onComplete}>
-            {pending === `complete:${patient.id}` ? "Completing…" : "Complete visit"}
-          </button>
-        ) : null}
         {["checked_in", "triaging", "waiting", "called", "escalated", "in_progress"].includes(
           patient.status,
         ) ? (
@@ -589,35 +620,15 @@ function PatientCard({
           </form>
         ) : null}
       </div>
-      {actionError?.key === `start:${patient.id}` ||
-      actionError?.key === `complete:${patient.id}` ||
-      actionError?.key === `left:${patient.id}` ? (
+      {actionError?.key === `left:${patient.id}` ? (
         <p className="mt-2 text-sm" role="alert">
           {actionError.message}
         </p>
       ) : null}
-
-      <p className="mt-4">
-        <Link
-          href={`/staff/patients/${patient.id}`}
-          className="text-sm font-semibold underline decoration-[#00274c]/40 underline-offset-4"
-        >
-          View visit
-        </Link>
-      </p>
+      </details>
+      {actionError?.key === `start:${patient.id}` || actionError?.key === `complete:${patient.id}` ? (
+        <p className="mt-2 text-sm" role="alert">{actionError.message}</p>
+      ) : null}
     </article>
-  );
-}
-
-function EsiBadge({ level, label }: { level: number | null; label: string | null }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#00274c] text-lg font-semibold text-[#ffcb05]">
-        {level ?? "–"}
-      </span>
-      <span className="max-w-40 text-sm font-medium leading-snug">
-        {label ?? "ESI not set"}
-      </span>
-    </div>
   );
 }

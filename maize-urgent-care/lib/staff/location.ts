@@ -10,3 +10,15 @@ export function parseStaffLocation(value: unknown) {
 export function staffLocationOrCentral(value: unknown) {
   return parseStaffLocation(value === undefined ? DEFAULT_LOCATION : value);
 }
+
+export function eventLocation(payload: unknown, ...relatedLocations: Array<string | null | undefined>) {
+  if (payload && typeof payload === "object" && "location_id" in payload) {
+    const explicit = findMaizeLocation(payload.location_id);
+    if (explicit) return explicit.id;
+  }
+  for (const id of relatedLocations) {
+    const location = findMaizeLocation(id);
+    if (location) return location.id;
+  }
+  return null;
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { MAIZE_LOCATIONS } from "@/lib/locations";
@@ -14,6 +15,7 @@ type RoomJson = {
   status: "available" | "occupied" | "cleaning" | "down";
   downReason: string | null;
   updatedAt: string;
+  activePatientId?: string | null;
 };
 
 const fieldClass =
@@ -268,6 +270,11 @@ export function RoomsView() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-semibold">{room.name}</h3>
                           <StatusPill status={room.status} />
+                          {room.activePatientId ? (
+                            <Link href={`/staff/patients/${room.activePatientId}`} className="px-2 py-1 text-sm font-semibold underline underline-offset-4">
+                              View visit
+                            </Link>
+                          ) : null}
                         </div>
                         <p className="mt-1 text-xs text-[#00274c]/70">Updated <time dateTime={room.updatedAt}>{formatWhen(room.updatedAt)} ET</time></p>
                       {room.downReason ? (

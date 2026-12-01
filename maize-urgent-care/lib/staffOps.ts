@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { runDischargeFallback } from "@/lib/discharge";
 import { withIdempotency } from "@/lib/idempotency";
 import { DEFAULT_LOCATION, type LocationId } from "@/lib/locations";
+import { eventLocation } from "@/lib/staff/location";
 import { postGrokWebhook } from "@/lib/webhooks";
 
 export class StaffError extends Error {
@@ -762,11 +763,18 @@ export async function listEvents() {
     take: 200,
     include: { patient: true },
   });
+  const [rooms, providers] = await Promise.all([
+    prisma.room.findMany({ where: { id: { in: events.flatMap((event) => event.roomId ? [event.roomId] : []) } }, select: { id: true, locationId: true } }),
+    prisma.provider.findMany({ where: { id: { in: events.flatMap((event) => event.providerId ? [event.providerId] : []) } }, select: { id: true, locationId: true } }),
+  ]);
+  const roomLocations = new Map(rooms.map((room) => [room.id, room.locationId]));
+  const providerLocations = new Map(providers.map((provider) => [provider.id, provider.locationId]));
   return events.map((event) => ({
     id: event.id,
     type: event.type,
     actor: event.actor,
     patientName: event.patient?.name ?? null,
+    locationId: eventLocation(event.payload, event.patient?.locationId, roomLocations.get(event.roomId ?? ""), providerLocations.get(event.providerId ?? "")),
     occurredAt: event.occurredAt,
     payload: event.payload,
   }));

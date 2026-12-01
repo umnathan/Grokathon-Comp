@@ -18,6 +18,7 @@ export type RoomJson = {
   status: RoomStatus;
   downReason: string | null;
   updatedAt: string;
+  activePatientId?: string | null;
 };
 
 const ROOM_STATUSES = ["available", "occupied", "cleaning", "down"] as const;
@@ -53,11 +54,24 @@ function serializeRoom(room: {
 }
 
 export async function listRooms(): Promise<{ rooms: RoomJson[] }> {
-  const rooms = await prisma.room.findMany();
+  const rooms = await prisma.room.findMany({
+    include: {
+      patients: {
+        where: { status: { in: ["called", "in_progress"] } },
+        select: { id: true, locationId: true },
+        orderBy: [{ arrivedAt: "desc" }, { id: "asc" }],
+      },
+    },
+  });
   rooms.sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
   );
-  return { rooms: rooms.map(serializeRoom) };
+  return { rooms: rooms.map((room) => ({
+    ...serializeRoom(room),
+    activePatientId: room.status === "occupied"
+      ? room.patients.find((patient) => patient.locationId === room.locationId)?.id ?? null
+      : null,
+  })) };
 }
 
 export async function createRoom(options: {
