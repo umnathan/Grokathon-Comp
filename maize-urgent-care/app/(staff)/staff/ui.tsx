@@ -182,6 +182,7 @@ export function describeEvent(event: FeedEvent): { icon: string; text: string } 
     case "patient.worsening_reported": return { icon: "⚠️", text: `${who} reported worsening symptoms` };
     case "patient.feedback": return { icon: "⭐", text: `${who} rated the visit ${str(p.overall)}/5` };
     case "patient.status_page_updated": return { icon: "🔄", text: `Updated ${who}'s status page` };
+    case "flow.plan_updated": return { icon: "🧠", text: `Re-planned the queue: ${str(p.summary)}` };
     case "patient.care_focus_updated": return { icon: "🧑‍⚕️", text: `Set ${who}'s care focus` };
     default: return { icon: "•", text: `${event.type.replace(/[._]/g, " ")}${event.patientName ? ` · ${who}` : ""}` };
   }

@@ -6,6 +6,7 @@ import { useState } from "react";
 type Drill = { key: string; icon: string; label: string; detail: string; path: string };
 
 const DRILLS: Drill[] = [
+  { key: "rush", icon: "🚦", label: "Rush hour (flow optimizer)", detail: "Five more patients arrive at Maize East (3 rooms, an injury doctor and a pediatric doctor), some already past their estimate. Watch the Flow plan reorder the line and explain why.", path: "/api/staff/scenarios/rush" },
   { key: "late", icon: "⏰", label: "Dr. Lee 30 min late", detail: "Alex Rivera is assigned to Dr. Lee. Grok proposes moving Alex to another doctor.", path: "/api/staff/scenarios/provider-late" },
   { key: "room", icon: "⛔", label: "Room 3 down", detail: "Jordan Blake is in Room 3. Grok proposes moving them to a free room.", path: "/api/staff/scenarios/room-down" },
   { key: "noshow", icon: "🚷", label: "Patient no-show", detail: "Sam Okonkwo was called to Room 2 and never arrived. Grok releases the room.", path: "/api/staff/scenarios/no-show" },

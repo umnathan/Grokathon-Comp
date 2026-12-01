@@ -9,6 +9,7 @@ import { findMaizeLocation } from "@/lib/locations";
 import { useStaffLocation } from "./staff-location";
 import { useStaffName } from "./staff-identity";
 import { BoardRail } from "./board-rail";
+import type { ClinicFlow, FlowPlan } from "@/lib/flow";
 import { BodyDot, EsiBadge, PainPill, WaitBar, esiBorder, painScore, symptomSummary } from "./ui";
 import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardOrder";
 
@@ -42,6 +43,7 @@ export function StaffBoard() {
   );
   const [leftReasons, setLeftReasons] = useState<Record<string, string>>({});
   const [reloadToken, setReloadToken] = useState(0);
+  const [flow, setFlow] = useState<FlowPlan | null>(null);
   const [refreshRequested, setRefreshRequested] = useState(false);
   const [search, setSearch] = useState("");
   const [longestWaitFirst, setLongestWaitFirst] = useState(false);
@@ -214,12 +216,25 @@ export function StaffBoard() {
     setSearch("");
   }
 
-  async function callNext(locationId: LocationId) {
+  useEffect(() => {
+    let ignore = false;
+    async function load() {
+      try {
+        const response = await fetch("/api/staff/flow", { cache: "no-store" });
+        if (response.ok && !ignore) setFlow((await response.json()) as FlowPlan);
+      } catch {}
+    }
+    void load();
+    const timer = setInterval(() => void load(), 5000);
+    return () => { ignore = true; clearInterval(timer); };
+  }, [reloadToken]);
+
+  async function callNext(locationId: LocationId, next: NonNullable<ClinicFlow["next"]>) {
     const key = `call-next:${locationId}`;
     setPending(key);
     setCallError(null);
     try {
-      await sendJson("/api/rooms/call-next", "POST", { locationId });
+      await sendJson("/api/rooms/call-next", "POST", { locationId, patientId: next.patientId, roomId: next.roomId, providerId: next.doctorId });
       reload();
     } catch (error) {
       setCallError({ locationId, message: error instanceof Error ? error.message : "Could not call the next patient." });
@@ -228,6 +243,7 @@ export function StaffBoard() {
     }
   }
 
+  const etaById = new Map((flow?.clinics ?? []).flatMap((clinic) => clinic.order.map((call, index) => [call.patientId, { eta: call.etaMin, place: index + 1, doctor: call.doctorName }] as const)));
   const waitingNow = patients.filter(isWaiting);
   const estimates = waitingNow.flatMap((p) => (p.waitEstimateMin == null ? [] : [p.waitEstimateMin]));
   const meanWait = estimates.length ? Math.round(estimates.reduce((a, b) => a + b, 0) / estimates.length) : null;
@@ -332,6 +348,7 @@ export function StaffBoard() {
               {group.patients.map((patient) => (
                 <PatientCard
                   key={patient.id}
+                  plannedEta={etaById.get(patient.id) ?? null}
                   patient={patient}
                   boardTime={boardTime}
                   onViewVisit={saveBoardPosition}
@@ -376,7 +393,8 @@ export function StaffBoard() {
         reloadToken={reloadToken}
         pending={pending}
         callError={callError}
-        onCallNext={(id) => void callNext(id)}
+        onCallNext={(id, next) => void callNext(id, next)}
+        flow={flow}
       />
       </div>
     </div>
@@ -396,6 +414,7 @@ function groupPatients(patients: BoardPatient[]): { group: QueueGroup; patients:
 }
 
 function PatientCard({
+  plannedEta,
   patient,
   boardTime,
   onViewVisit,
@@ -412,6 +431,7 @@ function PatientCard({
   onComplete,
   onLeft,
 }: {
+  plannedEta: { eta: number; place: number; doctor: string } | null;
   patient: BoardPatient;
   boardTime: number;
   onViewVisit: () => void;
@@ -490,6 +510,11 @@ function PatientCard({
             {patient.providerName ? <span className="block text-xs text-[#00274c]/70">{patient.providerName}</span> : null}
           </p>
           {waiting ? <WaitBar arrivedAt={patient.arrivedAt} estimateMin={patient.waitEstimateMin} now={boardTime} /> : <p className="text-xs text-[#00274c]/65">Arrived {formatClock(patient.arrivedAt)} ET</p>}
+          {waiting && plannedEta ? (
+            <p className="text-right text-xs font-semibold text-[#00274c]" title={`Flow plan: #${plannedEta.place} to be called, with ${plannedEta.doctor}`}>
+              🧠 Plan #{plannedEta.place} · {plannedEta.eta ? `called in ~${plannedEta.eta} min` : "call now"}
+            </p>
+          ) : null}
           <div className="flex flex-wrap justify-end gap-2">{actions}</div>
         </div>
       </div>

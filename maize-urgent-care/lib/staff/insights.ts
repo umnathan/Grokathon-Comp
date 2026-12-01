@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/db";
+import { computeFlowPlan } from "@/lib/flow";
+import type { LocationId } from "@/lib/locations";
 
 /**
  * Minutes of front-desk work each automated action replaces. These are
@@ -117,7 +119,18 @@ export async function loadInsights(locationId?: string) {
     return { hourStart: new Date(bucket * 3_600_000).toISOString(), count: hours.get(bucket) ?? 0 };
   });
 
+  const plan = await computeFlowPlan(locationId as LocationId | undefined).catch(() => null);
+  const active = (plan?.clinics ?? []).filter((clinic) => clinic.order.length > 0);
+  const flow = {
+    waiting: active.reduce((sum, clinic) => sum + clinic.order.length, 0),
+    plansEvaluated: active.reduce((sum, clinic) => sum + clinic.search.plansEvaluated, 0),
+    optimizedAvgWaitMin: active.length ? Math.round(active.reduce((sum, c) => sum + (c.predicted.avgWaitMin ?? 0) * c.order.length, 0) / Math.max(1, active.reduce((s2, c) => s2 + c.order.length, 0))) : null,
+    firstComeAvgWaitMin: active.length ? Math.round(active.reduce((sum, c) => sum + (c.predicted.firstComeAvgWaitMin ?? 0) * c.order.length, 0) / Math.max(1, active.reduce((s2, c) => s2 + c.order.length, 0))) : null,
+    bestClinicSavedPct: active.length ? Math.max(...active.map((c) => c.predicted.weightedSavedPct ?? 0)) : null,
+  };
+
   return {
+    flow,
     generatedAt: new Date().toISOString(),
     windowHours: 24,
     patients: {

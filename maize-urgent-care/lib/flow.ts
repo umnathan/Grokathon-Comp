@@ -1,0 +1,485 @@
+/**
+ * Real-time patient flow optimizer.
+ *
+ * The math decides; Grok explains. Every few seconds we:
+ *   1. score each waiting patient (urgency + time waited + broken promises),
+ *   2. search call orders: each candidate order is simulated forward (which
+ *      doctor and room, and when) and costed by urgency-weighted wait plus
+ *      penalties for breaking quoted estimates; the cheapest order wins
+ *      (every order when ≤ 8 patients, local search above that),
+ *   3. read each patient's predicted start time (their live ETA),
+ *   4. cost plain first-come order the same way to show the gain.
+ *
+ * Safety rules are hard constraints, never weights: ESI 1–2 always go first
+ * (by ESI, then arrival) and unacknowledged red flags are pinned until staff
+ * acknowledge them. Aging only reorders ESI 3–5. A clinic has ~20 patients
+ * and a few doctors, so this runs in well under a millisecond.
+ */
+import { prisma } from "@/lib/db";
+import { appendEvent } from "@/lib/events";
+import { MAIZE_LOCATIONS, findMaizeLocation, type LocationId } from "@/lib/locations";
+import { asStringArray, unacknowledgedFlags } from "@/lib/staff/boardOrder";
+
+/* ------------------------------------------------------------ Policy */
+
+export const POLICY = {
+  esiWeight: { 3: 60, 4: 35, 5: 20 } as Record<number, number>,
+  agingPerMinute: 0.5,
+  overduePenalty: 15,
+  mismatchExtraMinutes: 10,
+  roomTurnoverMinutes: 5,
+  defaultVisitMinutes: { 1: 60, 2: 50, 3: 40, 4: 25, 5: 20 } as Record<number, number>,
+  balanceThresholdMinutes: 15,
+  promisePenalty: 1.5,
+  starvationPenalty: 6,
+  exhaustiveLimit: 8,
+};
+
+/* ------------------------------------------------------------- Types */
+
+type WaitingPatient = {
+  id: string;
+  name: string;
+  esi: number;
+  waitedMin: number;
+  estimateMin: number | null;
+  focus: string;
+  openFlags: string[];
+  phantom?: boolean;
+};
+type Doctor = { id: string; name: string; focuses: string[]; freeAt: number; status: string };
+type Room = { id: string; name: string; freeAt: number };
+
+export type ScoreBreakdown = { urgency: number; waited: number; overdue: number; total: number; hardPriority: boolean };
+
+export type PlannedCall = {
+  patientId: string;
+  name: string;
+  esi: number;
+  waitedMin: number;
+  etaMin: number;
+  doctorId: string;
+  doctorName: string;
+  doctorMatches: boolean;
+  roomId: string;
+  roomName: string;
+  score: ScoreBreakdown;
+  blockedByFlag: boolean;
+};
+
+export type ClinicFlow = {
+  locationId: LocationId;
+  name: string;
+  doctorsOnDuty: number;
+  roomsInService: number;
+  order: PlannedCall[];
+  next: (PlannedCall & { callableNow: boolean; reasons: string[]; runnerUp: { name: string; score: number; why: string } | null }) | null;
+  predicted: { avgWaitMin: number | null; firstComeAvgWaitMin: number | null; savedMin: number | null; weightedSavedPct: number | null };
+  search: SearchStats;
+  newArrivalWaitMin: number | null;
+  summary: string;
+  signature: string;
+};
+
+export type FlowPlan = {
+  generatedAt: string;
+  policy: typeof POLICY;
+  clinics: ClinicFlow[];
+  suggestions: { from: LocationId; to: LocationId; fromName: string; toName: string; minutesSaved: number; text: string }[];
+};
+
+/* ----------------------------------------------------------- Scoring */
+
+export function scorePatient(p: Pick<WaitingPatient, "esi" | "waitedMin" | "estimateMin">, atMin = 0): ScoreBreakdown {
+  const waited = p.waitedMin + atMin;
+  if (p.esi <= 2) {
+    // Hard priority band: always above any ESI 3–5 score.
+    return { urgency: 1000 - p.esi * 100, waited: 0, overdue: 0, total: 1000 - p.esi * 100 + waited / 1000, hardPriority: true };
+  }
+  const urgency = POLICY.esiWeight[p.esi] ?? 20;
+  const aging = Math.round(POLICY.agingPerMinute * waited * 10) / 10;
+  const overdue = p.estimateMin != null && waited > p.estimateMin ? POLICY.overduePenalty : 0;
+  return { urgency, waited: aging, overdue, total: Math.round((urgency + aging + overdue) * 10) / 10, hardPriority: false };
+}
+
+/* -------------------------------------------------------- Simulation */
+
+/**
+ * List scheduling: patients are called in the given order. Each goes to the
+ * doctor who can finish them soonest (a care-focus mismatch makes the visit
+ * longer) and the earliest free room.
+ */
+function schedule(order: WaitingPatient[], doctorsIn: Doctor[], roomsIn: Room[], visitMinutes: (esi: number) => number): PlannedCall[] {
+  const doctors = doctorsIn.map((d) => ({ ...d }));
+  const rooms = roomsIn.map((r) => ({ ...r }));
+  const calls: PlannedCall[] = [];
+  if (!doctors.length || !rooms.length) return calls;
+  for (const patient of order) {
+    const room = rooms.reduce((a, b) => (b.freeAt < a.freeAt ? b : a));
+    let best: { doctor: Doctor; start: number; end: number; matches: boolean } | null = null;
+    for (const doctor of doctors) {
+      const matches = doctor.focuses.includes(patient.focus);
+      const start = Math.max(doctor.freeAt, room.freeAt);
+      const end = start + visitMinutes(patient.esi) + (matches ? 0 : POLICY.mismatchExtraMinutes);
+      if (!best || end < best.end || (end === best.end && start < best.start)) best = { doctor, start, end, matches };
+    }
+    calls.push({
+      patientId: patient.id,
+      name: patient.name,
+      esi: patient.esi,
+      waitedMin: patient.waitedMin,
+      etaMin: Math.round(best!.start),
+      doctorId: best!.doctor.id,
+      doctorName: best!.doctor.name,
+      doctorMatches: best!.matches,
+      roomId: room.id,
+      roomName: room.name,
+      score: scorePatient(patient, best!.start),
+      blockedByFlag: patient.openFlags.length > 0,
+    });
+    best!.doctor.freeAt = best!.end;
+    room.freeAt = best!.end + POLICY.roomTurnoverMinutes;
+  }
+  return calls;
+}
+
+/** Wait weight by urgency: a minute of an ESI 3 waiting costs more than an ESI 5's. */
+const WAIT_WEIGHT: Record<number, number> = { 1: 5, 2: 4, 3: 2, 4: 1.3, 5: 1 };
+
+/**
+ * What the optimizer minimizes: urgency-weighted total wait, plus a penalty
+ * for every minute past the estimate we quoted, and a steep one past double it
+ * (so no one is starved to make the average look better).
+ */
+function objective(calls: PlannedCall[], byId: Map<string, WaitingPatient>): number {
+  let total = 0;
+  for (const call of calls) {
+    const patient = byId.get(call.patientId)!;
+    const wait = patient.waitedMin + call.etaMin;
+    total += (WAIT_WEIGHT[patient.esi] ?? 1) * wait;
+    const quoted = patient.estimateMin ?? 30;
+    total += POLICY.promisePenalty * Math.max(0, wait - quoted);
+    total += POLICY.starvationPenalty * Math.max(0, wait - 2 * quoted);
+  }
+  return total;
+}
+
+function* permutations<T>(items: T[]): Generator<T[]> {
+  if (items.length <= 1) { yield items; return; }
+  for (let i = 0; i < items.length; i += 1) {
+    const rest = [...items.slice(0, i), ...items.slice(i + 1)];
+    for (const tail of permutations(rest)) yield [items[i], ...tail];
+  }
+}
+
+export type SearchStats = { method: "exhaustive" | "local_search" | "trivial"; plansEvaluated: number; flexiblePatients: number; lockedPatients: number; ms: number };
+
+/**
+ * Finds the call order with the lowest objective. Safety-locked patients
+ * (unacknowledged red flags, ESI 1–2) stay first in safety order; only ESI 3–5
+ * are reordered. ≤ 8 flexible patients: every order is tried (exact best).
+ * More: several starting orders, each improved by moving one patient at a time
+ * until no move helps.
+ */
+function optimize(waiting: WaitingPatient[], doctors: Doctor[], rooms: Room[], visitMinutes: (esi: number) => number) {
+  const started = Date.now();
+  const byId = new Map(waiting.map((p) => [p.id, p]));
+  const locked = waiting
+    .filter((p) => p.openFlags.length > 0 || p.esi <= 2)
+    .sort((a, b) => Number(b.openFlags.length > 0) - Number(a.openFlags.length > 0) || a.esi - b.esi || b.waitedMin - a.waitedMin);
+  const flexible = waiting.filter((p) => !locked.includes(p));
+  let evaluated = 0;
+  const cost = (seq: WaitingPatient[]) => {
+    evaluated += 1;
+    return objective(schedule([...locked, ...seq], doctors, rooms, visitMinutes), byId);
+  };
+
+  let best = flexible;
+  let bestCost = cost(best);
+  let method: SearchStats["method"] = flexible.length <= 1 ? "trivial" : "exhaustive";
+
+  if (flexible.length > 1 && flexible.length <= POLICY.exhaustiveLimit) {
+    for (const seq of permutations(flexible)) {
+      const c = cost(seq);
+      if (c < bestCost) { bestCost = c; best = seq; }
+    }
+  } else if (flexible.length > POLICY.exhaustiveLimit) {
+    method = "local_search";
+    const seeds = [
+      [...flexible].sort((a, b) => scorePatient(b).total - scorePatient(a).total),
+      [...flexible].sort((a, b) => b.waitedMin - a.waitedMin),
+      [...flexible].sort((a, b) => visitMinutes(a.esi) - visitMinutes(b.esi) || b.waitedMin - a.waitedMin),
+      [...flexible].sort((a, b) => a.esi - b.esi || b.waitedMin - a.waitedMin),
+    ];
+    for (const seed of seeds) {
+      let current = seed;
+      let currentCost = cost(current);
+      for (let pass = 0; pass < 40; pass += 1) {
+        let improved = false;
+        for (let i = 0; i < current.length; i += 1) {
+          for (let j = 0; j < current.length; j += 1) {
+            if (i === j) continue;
+            const next = [...current];
+            const [moved] = next.splice(i, 1);
+            next.splice(j, 0, moved);
+            const c = cost(next);
+            if (c < currentCost - 1e-9) { current = next; currentCost = c; improved = true; }
+          }
+        }
+        if (!improved) break;
+      }
+      if (currentCost < bestCost) { best = current; bestCost = currentCost; }
+    }
+  }
+
+  const calls = schedule([...locked, ...best], doctors, rooms, visitMinutes);
+  return {
+    calls,
+    cost: bestCost,
+    byId,
+    locked,
+    flexibleOrder: best,
+    stats: { method, plansEvaluated: evaluated, flexiblePatients: flexible.length, lockedPatients: locked.length, ms: Date.now() - started } as SearchStats,
+    costOf: (seq: WaitingPatient[]) => objective(schedule([...locked, ...seq], doctors, rooms, visitMinutes), byId),
+  };
+}
+
+function firstComeOrder(waiting: WaitingPatient[]) {
+  return [...waiting].sort((a, b) =>
+    Number(b.openFlags.length > 0) - Number(a.openFlags.length > 0) ||
+    Number(b.esi <= 2) - Number(a.esi <= 2) ||
+    (a.esi <= 2 && b.esi <= 2 ? a.esi - b.esi : 0) ||
+    b.waitedMin - a.waitedMin);
+}
+
+function averages(calls: PlannedCall[]) {
+  const real = calls.filter((c) => c.patientId !== "phantom");
+  if (!real.length) return null;
+  return Math.round(real.reduce((sum, c) => sum + c.waitedMin + c.etaMin, 0) / real.length);
+}
+
+/* ------------------------------------------------------- Explanation */
+
+function explain(
+  next: PlannedCall,
+  result: ReturnType<typeof optimize>,
+  matchingDoctorExists: boolean,
+) {
+  const reasons: string[] = [];
+  const s = next.score;
+  const { stats } = result;
+  if (next.blockedByFlag) reasons.push("Has an unacknowledged red flag, so it stays first until staff acknowledge it.");
+  if (s.hardPriority) reasons.push(`ESI ${next.esi} is in the safety band: always called before ESI 3–5, whatever the wait.`);
+  if (stats.flexiblePatients > 1) {
+    reasons.push(stats.method === "exhaustive"
+      ? `Compared all ${stats.plansEvaluated.toLocaleString()} possible call orders for the ${stats.flexiblePatients} ESI 3–5 patients and picked the one with the lowest urgency-weighted wait.`
+      : `Searched ${stats.plansEvaluated.toLocaleString()} call orders (4 starting plans, improved one move at a time) for ${stats.flexiblePatients} ESI 3–5 patients.`);
+  }
+  if (!s.hardPriority) {
+    reasons.push(`Priority ${s.total} = urgency ${s.urgency} (ESI ${next.esi}) + ${s.waited} for ${next.waitedMin + next.etaMin} min waited${s.overdue ? ` + ${s.overdue} because the quoted estimate has passed` : ""}.`);
+  }
+  reasons.push(next.doctorMatches
+    ? `${next.doctorName} matches this patient's care focus${next.etaMin > 0 ? ` and is free in about ${next.etaMin} min` : " and is free now"}.`
+    : matchingDoctorExists
+      ? `${next.doctorName} doesn't match the care focus, but the matching doctor is busy long enough that this finishes sooner overall.`
+      : `No doctor here matches the care focus, so ${next.doctorName} takes the visit (planned ${POLICY.mismatchExtraMinutes} min longer).`);
+  reasons.push(`${next.roomName} is the earliest room to be ready.`);
+
+  // Counterfactual: what if the runner-up were called first instead?
+  let runnerUp: { name: string; score: number; why: string } | null = null;
+  const order = result.flexibleOrder;
+  const idx = order.findIndex((p) => p.id === next.patientId);
+  if (idx === 0 && order.length > 1) {
+    const swapped = [order[1], order[0], ...order.slice(2)];
+    const delta = result.costOf(swapped) - result.cost;
+    const other = order[1];
+    const minutes = Math.round(delta / (WAIT_WEIGHT[3]));
+    runnerUp = {
+      name: other.name,
+      score: scorePatient(other).total,
+      why: delta > 0.5
+        ? `calling ${other.name.split(" ")[0]} first instead adds about ${Math.max(1, minutes)} weighted min of waiting across the clinic`
+        : "calling them first is about equal; the tie goes to the longer wait",
+    };
+  } else if (result.locked.length > 1 || (result.locked.length === 1 && order.length)) {
+    const other = result.calls[1];
+    if (other) runnerUp = { name: other.name, score: other.score.total, why: other.blockedByFlag ? "waiting on a red-flag acknowledgement" : `ESI ${other.esi} can't go ahead of an ESI ${next.esi}` };
+  }
+  return { reasons, runnerUp };
+}
+
+/* ------------------------------------------------------------- Loader */
+
+async function visitMinutesByEsi() {
+  const since = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+  const rows = await prisma.event.findMany({
+    where: { type: { in: ["visit.started", "visit.completed"] }, occurredAt: { gte: since } },
+    select: { type: true, occurredAt: true, patient: { select: { id: true, esiLevel: true } } },
+  });
+  const started = new Map<string, Date>();
+  const byEsi = new Map<number, number[]>();
+  for (const row of rows.filter((r) => r.type === "visit.started")) if (row.patient) started.set(row.patient.id, row.occurredAt);
+  for (const row of rows.filter((r) => r.type === "visit.completed")) {
+    const start = row.patient && started.get(row.patient.id);
+    if (!row.patient?.esiLevel || !start) continue;
+    const minutes = (row.occurredAt.getTime() - start.getTime()) / 60000;
+    if (minutes > 2 && minutes < 240) byEsi.set(row.patient.esiLevel, [...(byEsi.get(row.patient.esiLevel) ?? []), minutes]);
+  }
+  const medians: Record<number, number> = {};
+  for (const esi of [1, 2, 3, 4, 5]) {
+    const values = (byEsi.get(esi) ?? []).sort((a, b) => a - b);
+    medians[esi] = values.length >= 2 ? Math.round(values[Math.floor(values.length / 2)]) : POLICY.defaultVisitMinutes[esi];
+  }
+  return (esi: number) => medians[esi] ?? 30;
+}
+
+export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPlan> {
+  const now = Date.now();
+  const locations = MAIZE_LOCATIONS.filter((l) => !onlyLocation || l.id === onlyLocation);
+  const [patients, providers, rooms, visitMinutes] = await Promise.all([
+    prisma.patient.findMany({
+      where: { status: { in: ["waiting", "escalated"] }, ...(onlyLocation ? { locationId: onlyLocation } : {}) },
+      select: { id: true, name: true, locationId: true, esiLevel: true, arrivedAt: true, waitEstimateMin: true, careFocus: true, redFlags: true, redFlagAcks: { select: { flag: true, acknowledgedAt: true } } },
+    }),
+    prisma.provider.findMany({
+      where: { role: "physician", status: { not: "off" }, ...(onlyLocation ? { locationId: onlyLocation } : {}) },
+      select: {
+        id: true, name: true, locationId: true, status: true, careFocuses: true, expectedBackAt: true, lateMinutes: true,
+        patients: { where: { status: { in: ["called", "in_progress"] } }, select: { esiLevel: true, events: { where: { type: { in: ["patient.called", "visit.started"] } }, select: { occurredAt: true }, orderBy: { occurredAt: "asc" }, take: 1 } } },
+      },
+    }),
+    prisma.room.findMany({
+      where: { status: { not: "down" }, ...(onlyLocation ? { locationId: onlyLocation } : {}) },
+      select: { id: true, name: true, locationId: true, status: true, updatedAt: true, patients: { where: { status: { in: ["called", "in_progress"] } }, select: { esiLevel: true, events: { where: { type: "patient.called" }, select: { occurredAt: true }, take: 1 } } } },
+    }),
+    visitMinutesByEsi(),
+  ]);
+
+  const remainingFor = (esi: number | null, since: Date | undefined) => {
+    const total = visitMinutes(esi ?? 3);
+    const elapsed = since ? (now - since.getTime()) / 60000 : 0;
+    return Math.max(3, total - elapsed);
+  };
+
+  const clinics: ClinicFlow[] = locations.map((location) => {
+    const waiting: WaitingPatient[] = patients.filter((p) => p.locationId === location.id).map((p) => ({
+      id: p.id,
+      name: p.name,
+      esi: p.esiLevel ?? 3,
+      waitedMin: Math.max(0, Math.round((now - p.arrivedAt.getTime()) / 60000)),
+      estimateMin: p.waitEstimateMin,
+      focus: p.careFocus ?? "general",
+      openFlags: unacknowledgedFlags(asStringArray(p.redFlags), p.redFlagAcks),
+    }));
+    const doctors: Doctor[] = providers.filter((d) => d.locationId === location.id).map((d) => {
+      const current = d.patients[0];
+      const freeAt = d.status === "available" ? 0
+        : d.status === "late" ? Math.max(1, d.expectedBackAt ? (d.expectedBackAt.getTime() - now) / 60000 : d.lateMinutes ?? 30)
+        : current ? remainingFor(current.esiLevel, current.events[0]?.occurredAt) : 15;
+      return { id: d.id, name: d.name, focuses: d.careFocuses, freeAt, status: d.status };
+    });
+    const clinicRooms: Room[] = rooms.filter((r) => r.locationId === location.id).map((r) => {
+      const occupant = r.patients[0];
+      const freeAt = r.status === "available" ? 0
+        : r.status === "cleaning" ? Math.max(1, POLICY.roomTurnoverMinutes - (now - r.updatedAt.getTime()) / 60000)
+        : occupant ? remainingFor(occupant.esiLevel, occupant.events[0]?.occurredAt) + POLICY.roomTurnoverMinutes : 20;
+      return { id: r.id, name: r.name, freeAt };
+    });
+
+    const result = optimize(waiting, doctors, clinicRooms, visitMinutes);
+    const firstComeCalls = schedule(firstComeOrder(waiting), doctors, clinicRooms, visitMinutes);
+    const withArrival = [...waiting, { id: "phantom", name: "New arrival", esi: 4, waitedMin: 0, estimateMin: 30, focus: "general", openFlags: [] }];
+    const phantomCalls = optimize(withArrival, doctors, clinicRooms, visitMinutes).calls;
+    const avg = averages(result.calls);
+    const firstComeAvg = averages(firstComeCalls);
+    const firstComeCost = objective(firstComeCalls, result.byId);
+
+    const first = result.calls[0] ?? null;
+    const matchingDoctorExists = first ? doctors.some((d) => d.focuses.includes(waiting.find((w) => w.id === first.patientId)?.focus ?? "general")) : false;
+    const next = first
+      ? { ...first, callableNow: first.etaMin === 0 && !first.blockedByFlag && doctors.some((d) => d.id === first.doctorId && d.freeAt === 0) && clinicRooms.some((r) => r.id === first.roomId && r.freeAt === 0), ...explain(first, result, matchingDoctorExists) }
+      : null;
+
+    const savedMin = avg != null && firstComeAvg != null ? firstComeAvg - avg : null;
+    const weightedSavedPct = firstComeCost > 0 && waiting.length ? Math.round(((firstComeCost - result.cost) / firstComeCost) * 100) : null;
+    const summary = !waiting.length
+      ? `No one is waiting at ${location.name.en}.`
+      : !doctors.length || !clinicRooms.length
+        ? `${location.name.en} has ${waiting.length} waiting but ${!doctors.length ? "no doctor on duty" : "no room in service"}.`
+        : `Next: ${next!.name} → ${next!.roomName} with ${next!.doctorName}${next!.etaMin ? ` in ~${next!.etaMin} min` : " now"}. ${
+            weightedSavedPct && weightedSavedPct > 0
+              ? `Best of ${result.stats.plansEvaluated.toLocaleString()} plans: ${weightedSavedPct}% less weighted waiting than first-come${savedMin && savedMin > 0 ? ` (~${savedMin} min lower average wait)` : ""}.`
+              : result.stats.flexiblePatients > 1 ? `Checked ${result.stats.plansEvaluated.toLocaleString()} plans; first-come order is already the best here.` : "Nothing to reorder yet."
+          }`;
+
+    return {
+      locationId: location.id,
+      name: location.name.en,
+      doctorsOnDuty: doctors.length,
+      roomsInService: clinicRooms.length,
+      order: result.calls,
+      next,
+      predicted: { avgWaitMin: avg, firstComeAvgWaitMin: firstComeAvg, savedMin, weightedSavedPct },
+      search: result.stats,
+      newArrivalWaitMin: phantomCalls.find((c) => c.patientId === "phantom")?.etaMin ?? null,
+      summary,
+      signature: next ? `${next.patientId}:${next.roomId}:${next.doctorId}` : "idle",
+    };
+  });
+
+  const suggestions: FlowPlan["suggestions"] = [];
+  for (const from of clinics) {
+    if (from.newArrivalWaitMin == null) continue;
+    const better = clinics
+      .filter((c) => c.locationId !== from.locationId && c.newArrivalWaitMin != null && from.newArrivalWaitMin! - c.newArrivalWaitMin! >= POLICY.balanceThresholdMinutes)
+      .sort((a, b) => a.newArrivalWaitMin! - b.newArrivalWaitMin!)[0];
+    if (better) {
+      const minutesSaved = from.newArrivalWaitMin - better.newArrivalWaitMin!;
+      suggestions.push({
+        from: from.locationId, to: better.locationId, fromName: from.name, toName: better.name, minutesSaved,
+        text: `New ESI 4–5 arrivals at ${from.name} would wait ~${from.newArrivalWaitMin} min; ${better.name} is ~${better.newArrivalWaitMin} min. Offer ${better.name} to walk-ins with minor issues.`,
+      });
+    }
+  }
+
+  return { generatedAt: new Date(now).toISOString(), policy: POLICY, clinics, suggestions };
+}
+
+/** Patient-facing: live minutes until this patient is likely called. */
+export async function patientEta(patientId: string, locationId: string): Promise<number | null> {
+  const location = findMaizeLocation(locationId);
+  if (!location) return null;
+  const plan = await computeFlowPlan(location.id);
+  return plan.clinics[0]?.order.find((call) => call.patientId === patientId)?.etaMin ?? null;
+}
+
+/**
+ * Writes a `flow.plan_updated` event when a clinic's next call changes, so the
+ * audit log shows each re-plan and why. Staff reads trigger this; no timer.
+ */
+export async function recordPlanChanges(plan: FlowPlan) {
+  for (const clinic of plan.clinics) {
+    const last = await prisma.event.findFirst({
+      where: { type: "flow.plan_updated", payload: { path: ["location_id"], equals: clinic.locationId } },
+      orderBy: { occurredAt: "desc" },
+      select: { payload: true },
+    });
+    const previous = last?.payload && typeof last.payload === "object" ? (last.payload as Record<string, unknown>).signature : null;
+    if (previous === clinic.signature) continue;
+    if (!last && clinic.signature === "idle") continue;
+    const minute = Math.floor(Date.now() / 60000);
+    await appendEvent({
+      type: "flow.plan_updated",
+      actor: "system",
+      patientId: clinic.next?.patientId ?? null,
+      idempotencyKey: `flow.plan_updated:${clinic.locationId}:${clinic.signature}:${minute}`,
+      payload: {
+        location_id: clinic.locationId,
+        signature: clinic.signature,
+        summary: clinic.summary,
+        reasons: clinic.next?.reasons ?? [],
+        saved_min: clinic.predicted.savedMin,
+      },
+    });
+  }
+}

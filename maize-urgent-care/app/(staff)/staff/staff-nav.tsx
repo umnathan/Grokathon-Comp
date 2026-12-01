@@ -18,6 +18,7 @@ const links: { href: string; label: string; icon: string; badge?: (c: Counts) =>
     match: (path) => path === "/staff" || path === "/staff/board" || path.startsWith("/staff/patients"),
   },
   { href: "/staff/approvals", label: "Approvals", icon: "✓", badge: (c) => c.approvals, match: (path) => path.startsWith("/staff/approvals") },
+  { href: "/staff/flow", label: "Flow", icon: "⇉", match: (path) => path.startsWith("/staff/flow") },
   { href: "/staff/rooms", label: "Rooms", icon: "▢", match: (path) => path.startsWith("/staff/rooms") },
   { href: "/staff/doctors", label: "Doctors", icon: "⚕", match: (path) => path.startsWith("/staff/doctors") },
   { href: "/staff/insights", label: "Insights", icon: "↗", match: (path) => path.startsWith("/staff/insights") },
