@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ESI_LABELS } from "@/lib/copy";
+import { CARE_FOCUS, isCareFocus } from "@/lib/careFocus";
+import { findMaizeLocation } from "@/lib/locations";
+import { useStaffLocation } from "./staff-location";
 import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardOrder";
 
 import { sendJson } from "./api-client";
-import { formatClock, formatWhen, GROUP_LABEL, statusLabel } from "./format";
+import { formatClock, formatElapsed, formatWhen, GROUP_LABEL, statusLabel } from "./format";
 
 const fieldClass =
   "rounded-lg border border-[#00274c]/20 bg-white px-3 py-2 text-sm text-[#00274c]";
@@ -19,10 +22,12 @@ const outlineButton =
   "rounded-full border border-[#00274c] bg-white px-4 py-2 text-sm font-semibold text-[#00274c] disabled:opacity-60";
 
 const ESI_OPTIONS = [1, 2, 3, 4, 5] as const;
+const BOARD_RETURN_KEY = "maize-staff-board-return";
+const isWaiting = (patient: BoardPatient) => patient.status === "waiting" || patient.status === "escalated";
 
 type ActivityEvent = { id: string; type: string; actor: string; occurredAt: string };
 
-function ClinicOverview({ board, reloadToken }: { board: BoardResponse | null; reloadToken: number }) {
+function ClinicOverview({ board, reloadToken, locationScoped }: { board: BoardResponse | null; reloadToken: number; locationScoped: boolean }) {
   const [events, setEvents] = useState<ActivityEvent[] | null>(null);
   const [activityError, setActivityError] = useState(false);
 
@@ -65,7 +70,7 @@ function ClinicOverview({ board, reloadToken }: { board: BoardResponse | null; r
       </div>
       <div className="rounded-2xl bg-[#00274c] p-5 text-white">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-[#ffcb05]">Clinic activity</h2>
+          <h2 className="text-lg font-semibold text-[#ffcb05]">{locationScoped ? "Activity across all clinics" : "Clinic activity"}</h2>
           <Link href="/staff/audit" className="text-sm underline underline-offset-4">Full audit log</Link>
         </div>
         <p className="mt-1 text-xs text-white/80">Recorded actions, with their actual source. System actions may include local fallback.</p>
@@ -91,6 +96,7 @@ function ClinicOverview({ board, reloadToken }: { board: BoardResponse | null; r
 }
 
 export function StaffBoard() {
+  const { location, selection, setSelection } = useStaffLocation();
   const [board, setBoard] = useState<BoardResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [staffName, setStaffName] = useState("Front desk (synthetic)");
@@ -101,36 +107,78 @@ export function StaffBoard() {
   );
   const [leftReasons, setLeftReasons] = useState<Record<string, string>>({});
   const [reloadToken, setReloadToken] = useState(0);
+  const [refreshRequested, setRefreshRequested] = useState(false);
+  const [search, setSearch] = useState("");
+  const [longestWaitFirst, setLongestWaitFirst] = useState(false);
+  const returnScroll = useRef<number | null>(null);
+  const boardReady = board !== null;
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(BOARD_RETURN_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(BOARD_RETURN_KEY);
+      const saved = JSON.parse(raw) as { search?: string; selection?: string; scroll?: number; longestWaitFirst?: boolean };
+      setSearch(typeof saved.search === "string" ? saved.search : "");
+      setLongestWaitFirst(saved.longestWaitFirst === true);
+      setSelection(findMaizeLocation(saved.selection)?.id ?? "all");
+      if (typeof saved.scroll === "number") returnScroll.current = saved.scroll;
+    } catch {}
+  }, [setSelection]);
+
+  useEffect(() => {
+    if (!boardReady || returnScroll.current === null) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: returnScroll.current ?? 0, behavior: "instant" });
+      returnScroll.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [boardReady]);
+
+  function saveBoardPosition() {
+    try {
+      sessionStorage.setItem(BOARD_RETURN_KEY, JSON.stringify({ selection, search, longestWaitFirst, scroll: window.scrollY }));
+    } catch {}
+  }
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
   }, []);
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
+    let loading = false;
 
     async function load() {
+      if (loading) return;
+      loading = true;
       try {
-        const response = await fetch("/api/staff/board", { cache: "no-store" });
+        const response = await fetch("/api/staff/board", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         const payload = (await response.json()) as BoardResponse & { message?: string };
         if (!response.ok) {
           throw new Error(payload.message ?? "Could not load the board.");
         }
-        if (!ignore) {
+        if (!controller.signal.aborted) {
           setBoard(payload);
           setLoadError(null);
         }
       } catch (error) {
-        if (!ignore) {
+        if (!controller.signal.aborted) {
           setLoadError(error instanceof Error ? error.message : "Could not load the board.");
         }
+      } finally {
+        loading = false;
+        if (!controller.signal.aborted) setRefreshRequested(false);
       }
     }
 
     void load();
     const timer = setInterval(() => void load(), 3000);
     return () => {
-      ignore = true;
+      controller.abort();
       clearInterval(timer);
     };
   }, [reloadToken]);
@@ -204,25 +252,66 @@ export function StaffBoard() {
     }
   }
 
-  const groups = groupPatients(board?.patients ?? []);
+  const scopedBoard = board && location
+    ? { ...board, patients: board.patients.filter((patient) => patient.locationId === location.id) }
+    : board;
+  const patients = scopedBoard?.patients ?? [];
+  const query = search.trim().toLowerCase();
+  const codeQuery = query.replace(/[\s-]/g, "");
+  const filtersActive = Boolean(query);
+  const visiblePatients = patients.filter((patient) => {
+    const matchesSearch = !query || patient.name.toLowerCase().includes(query) ||
+      Boolean(codeQuery && patient.checkInCode.toLowerCase().replace(/[\s-]/g, "").includes(codeQuery));
+    return matchesSearch;
+  });
+  const groups = groupPatients(visiblePatients);
+  const boardTime = Date.parse(board?.generatedAt ?? "");
+  if (longestWaitFirst) {
+    for (const group of groups) {
+      group.patients.sort((a, b) => Number(isWaiting(b)) - Number(isWaiting(a)) ||
+        (isWaiting(a) && isWaiting(b) ? Date.parse(a.arrivedAt) - Date.parse(b.arrivedAt) : 0));
+    }
+  }
+  const hiddenFlagCount = patients.filter((patient) => patient.queueGroup === "unacknowledged_red_flag").length -
+    visiblePatients.filter((patient) => patient.queueGroup === "unacknowledged_red_flag").length;
+
+  function clearFilters() {
+    setSearch("");
+  }
 
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Clinic Command Center</h1>
+          <p className="mt-1 font-semibold">{location?.name.en ?? "All clinics"}</p>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#00274c]/80">
             Pinned red flags first, then acknowledged flags, then everyone else.
             Inside each group: ESI 1 through 5, then earliest arrival. This refreshes
             every 3 seconds.
           </p>
         </div>
-        <p className="text-sm text-[#00274c]/70">
-          {board ? `Updated ${formatClock(board.generatedAt)} ET` : "Loading the board"}
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-[#00274c]/70">
+            {board ? (
+              <>{loadError ? "Last updated " : "Updated "}<time dateTime={board.generatedAt}>{formatClock(board.generatedAt)} ET</time></>
+            ) : loadError ? "Board unavailable" : "Loading the board"}
+          </p>
+          <button
+            type="button"
+            className={outlineButton}
+            disabled={refreshRequested}
+            onClick={() => {
+              setRefreshRequested(true);
+              reload();
+            }}
+          >
+            {refreshRequested ? "Refreshing…" : "Refresh board"}
+          </button>
+        </div>
       </div>
 
-      <ClinicOverview board={board} reloadToken={reloadToken} />
+      <ClinicOverview board={scopedBoard} reloadToken={reloadToken} locationScoped={Boolean(location)} />
 
       <label className="mt-6 block max-w-sm text-sm font-medium">
         Your name
@@ -241,13 +330,13 @@ export function StaffBoard() {
         <button
           type="button"
           className={blueButton}
-          disabled={pending === "call-next"}
-          onClick={() => void runAction("call-next", "/api/rooms/call-next", {})}
+          disabled={!location || pending !== null}
+          onClick={() => location && void runAction("call-next", "/api/rooms/call-next", { locationId: location.id })}
         >
-          {pending === "call-next" ? "Calling…" : "Call next"}
+          {pending === "call-next" ? "Calling…" : location ? `Call next at ${location.name.en}` : "Call next"}
         </button>
         <p className="text-sm text-[#00274c]/70">
-          Lowest ESI, then earliest arrival. An unacknowledged red flag that ranks first blocks the call.
+          {location ? "Lowest ESI, then earliest arrival at this clinic. A higher-priority unacknowledged red flag blocks the call." : "Choose a clinic in the workspace selector to call a patient."}
         </p>
       </div>
       {actionError?.key === "call-next" ? (
@@ -258,14 +347,47 @@ export function StaffBoard() {
 
       {loadError ? (
         <p className="mt-4 rounded-xl border border-[#00274c]/20 bg-white px-4 py-3 text-sm" role="alert">
-          {loadError}
+          {board ? "Couldn’t refresh. Showing the last loaded board. " : ""}{loadError}
         </p>
       ) : null}
 
-      {board && board.patients.length === 0 ? (
+      <section className="mt-8 rounded-2xl border border-[#00274c]/15 bg-white p-4 sm:p-5" aria-labelledby="board-filter-heading">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="board-filter-heading" className="text-base font-semibold">Find a visit</h2>
+          <button type="button" aria-pressed={longestWaitFirst} className={longestWaitFirst ? blueButton : outlineButton} onClick={() => setLongestWaitFirst((current) => !current)}>
+            Longest waits first
+          </button>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <label className="grid gap-1 text-sm font-medium">
+            Patient name or check-in code
+            <input
+              type="search"
+              className={fieldClass}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              autoComplete="off"
+            />
+          </label>
+          <button type="button" className={outlineButton} disabled={!filtersActive} onClick={clearFilters}>
+            Clear search
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-[#00274c]/75" role="status">
+          {board ? `Showing ${visiblePatients.length} of ${patients.length} visits.` : ""}
+          {hiddenFlagCount > 0 ? ` ${hiddenFlagCount} ${hiddenFlagCount === 1 ? "visit with an unacknowledged red flag is" : "visits with unacknowledged red flags are"} outside these filters.` : ""}
+        </p>
+        {filtersActive ? <p className="mt-1 text-xs text-[#00274c]/70">Call next uses the full queue for the selected clinic.</p> : null}
+        {longestWaitFirst ? <p className="mt-1 text-xs text-[#00274c]/70">Sorts within each priority group. Call next still follows triage order.</p> : null}
+      </section>
+
+      {board && patients.length === 0 ? (
         <p className="mt-8 rounded-2xl border border-[#00274c]/15 bg-white p-6 text-sm">
           No one is in the clinic right now.
         </p>
+      ) : null}
+      {board && patients.length > 0 && visiblePatients.length === 0 ? (
+        <p className="mt-4 rounded-2xl border border-[#00274c]/15 bg-white p-5 text-sm">No visits match these filters.</p>
       ) : null}
 
       <div className="mt-8 space-y-8">
@@ -274,11 +396,13 @@ export function StaffBoard() {
             <h2 className="text-sm font-semibold uppercase tracking-wide text-[#00274c]/70">
               {GROUP_LABEL[group.group]}
             </h2>
-            <div className="mt-3 space-y-4">
+            <div className="mt-2 space-y-2">
               {group.patients.map((patient) => (
                 <PatientCard
                   key={patient.id}
                   patient={patient}
+                  boardTime={boardTime}
+                  onViewVisit={saveBoardPosition}
                   pinned={group.group === "unacknowledged_red_flag"}
                   draftEsi={draftEsi[patient.id] ?? (patient.esiLevel == null ? "" : String(patient.esiLevel))}
                   onDraftEsi={(value) =>
@@ -316,7 +440,6 @@ export function StaffBoard() {
     </div>
   );
 }
-
 function groupPatients(patients: BoardPatient[]): { group: QueueGroup; patients: BoardPatient[] }[] {
   const groups: { group: QueueGroup; patients: BoardPatient[] }[] = [];
   for (const patient of patients) {
@@ -332,6 +455,8 @@ function groupPatients(patients: BoardPatient[]): { group: QueueGroup; patients:
 
 function PatientCard({
   patient,
+  boardTime,
+  onViewVisit,
   pinned,
   draftEsi,
   onDraftEsi,
@@ -346,6 +471,8 @@ function PatientCard({
   onLeft,
 }: {
   patient: BoardPatient;
+  boardTime: number;
+  onViewVisit: () => void;
   pinned: boolean;
   draftEsi: string;
   onDraftEsi: (value: string) => void;
@@ -360,42 +487,46 @@ function PatientCard({
   onLeft: () => void;
 }) {
   const esiKey = `esi:${patient.id}`;
-  const cardPending = pending != null && pending.includes(patient.id);
+  const cardPending = pending !== null;
 
   return (
     <article
-      className={`rounded-2xl border bg-white p-5 ${
+      className={`rounded-xl border bg-white px-4 py-3 ${
         pinned ? "border-[#ffcb05] shadow-[inset_4px_0_0_#ffcb05]" : "border-[#00274c]/15"
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] lg:items-start">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#00274c]/60">
-            Queue {patient.queuePosition}
-          </p>
-          <h3 className="mt-1 text-xl font-semibold">{patient.name}</h3>
-          <p className="mt-1 text-sm text-[#00274c]/80">
-            {patient.age != null ? `Age ${patient.age} · ` : ""}
-            {statusLabel(patient.status)} · Arrived {formatWhen(patient.arrivedAt)} ET
-            {patient.checkInCode ? ` · ${patient.checkInCode}` : ""}
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="break-words font-semibold">{patient.name}</h3>
+            <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold">{statusLabel(patient.status)}</span>
+            <span className="rounded-full bg-[#00274c] px-2 py-1 text-xs font-semibold text-[#ffcb05]">ESI {patient.esiLevel ?? "—"}</span>
+          </div>
+          <p className="mt-1 text-xs text-[#00274c]/75">{patient.locationName}{patient.queuePosition != null ? ` · Queue ${patient.queuePosition}` : ""} · {patient.checkInCode}</p>
+          {isCareFocus(patient.careFocus) ? <p className="mt-1 text-xs font-medium">{CARE_FOCUS[patient.careFocus]}</p> : null}
+        </div>
+        <div className="text-sm">
+          <p className="font-medium">{patient.roomName ?? "No room assigned"}</p>
+          <p className="text-[#00274c]/75">
+            {isWaiting(patient)
+              ? `${formatElapsed(patient.arrivedAt, boardTime)} since check-in${patient.waitEstimateMin != null ? ` · Est. wait ${patient.waitEstimateMin} min` : ""}`
+              : `Arrived ${formatWhen(patient.arrivedAt)} ET`}
           </p>
         </div>
-        <EsiBadge level={patient.esiLevel} label={patient.esiLabel} />
+        <div className="flex flex-wrap items-center gap-2">
+          {!pinned && patient.status === "called" ? (
+            <button type="button" className={blueButton} disabled={cardPending} onClick={onStart}>
+              {pending === `start:${patient.id}` ? "Starting…" : "Start visit"}
+            </button>
+          ) : null}
+          {!pinned && patient.status === "in_progress" ? (
+            <button type="button" className={blueButton} disabled={cardPending} onClick={onComplete}>
+              {pending === `complete:${patient.id}` ? "Completing…" : "Complete visit"}
+            </button>
+          ) : null}
+          <Link href={`/staff/patients/${patient.id}`} onClick={onViewVisit} className="px-2 py-2 text-sm font-semibold underline underline-offset-4">View visit</Link>
+        </div>
       </div>
-
-      <p className="mt-4 text-sm leading-relaxed">{patient.symptoms}</p>
-      <p className="mt-3 text-sm leading-relaxed">
-        <span className="font-semibold">Triage. </span>
-        {patient.triageReason ?? "No triage note yet."}
-      </p>
-      <p className="mt-2 text-sm">
-        <span className="font-semibold">Wait. </span>
-        {patient.waitEstimateMin != null
-          ? `About ${patient.waitEstimateMin} min`
-          : "Not estimated"}
-        {patient.roomName ? ` · ${patient.roomName}` : ""}
-        {patient.providerName ? ` · ${patient.providerName}` : ""}
-      </p>
 
       {pinned ? (
         <div className="mt-4 rounded-xl bg-[#ffcb05] px-4 py-3 text-[#00274c]">
@@ -426,6 +557,11 @@ function PatientCard({
         </div>
       ) : null}
 
+      <details className="mt-2">
+        <summary className="w-fit cursor-pointer py-1 text-sm font-medium">More options</summary>
+        <p className="mt-2 text-sm">{patient.symptoms}</p>
+        <p className="mt-1 text-sm"><strong>Triage</strong> · {patient.triageReason ?? "No triage note yet."}</p>
+        {patient.providerName ? <p className="mt-1 text-sm"><strong>Provider</strong> · {patient.providerName}</p> : null}
       {patient.redFlagAcks.some((ack) => ack.acknowledgedAt) ? (
         <ul className="mt-3 space-y-1 text-sm text-[#00274c]/80">
           {patient.redFlagAcks
@@ -475,16 +611,6 @@ function PatientCard({
       ) : null}
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        {patient.status === "called" ? (
-          <button type="button" className={blueButton} disabled={cardPending} onClick={onStart}>
-            {pending === `start:${patient.id}` ? "Starting…" : "Start visit"}
-          </button>
-        ) : null}
-        {patient.status === "in_progress" ? (
-          <button type="button" className={blueButton} disabled={cardPending} onClick={onComplete}>
-            {pending === `complete:${patient.id}` ? "Completing…" : "Complete visit"}
-          </button>
-        ) : null}
         {["checked_in", "triaging", "waiting", "called", "escalated", "in_progress"].includes(
           patient.status,
         ) ? (
@@ -514,35 +640,15 @@ function PatientCard({
           </form>
         ) : null}
       </div>
-      {actionError?.key === `start:${patient.id}` ||
-      actionError?.key === `complete:${patient.id}` ||
-      actionError?.key === `left:${patient.id}` ? (
+      {actionError?.key === `left:${patient.id}` ? (
         <p className="mt-2 text-sm" role="alert">
           {actionError.message}
         </p>
       ) : null}
-
-      <p className="mt-4">
-        <Link
-          href={`/staff/patients/${patient.id}`}
-          className="text-sm font-semibold underline decoration-[#00274c]/40 underline-offset-4"
-        >
-          View visit
-        </Link>
-      </p>
+      </details>
+      {actionError?.key === `start:${patient.id}` || actionError?.key === `complete:${patient.id}` ? (
+        <p className="mt-2 text-sm" role="alert">{actionError.message}</p>
+      ) : null}
     </article>
-  );
-}
-
-function EsiBadge({ level, label }: { level: number | null; label: string | null }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#00274c] text-lg font-semibold text-[#ffcb05]">
-        {level ?? "–"}
-      </span>
-      <span className="max-w-40 text-sm font-medium leading-snug">
-        {label ?? "ESI not set"}
-      </span>
-    </div>
   );
 }

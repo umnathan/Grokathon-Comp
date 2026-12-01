@@ -2,6 +2,7 @@ import { PatientStatus } from "@prisma/client";
 
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
+import { summarizeLocationQueues } from "@/lib/locations";
 
 const QUEUE_STATUSES: PatientStatus[] = ["waiting", "escalated"];
 
@@ -44,7 +45,7 @@ export async function loadPatientStatus(id: string) {
   if (!patient) return null;
 
   const queue = await prisma.patient.findMany({
-    where: { status: { in: QUEUE_STATUSES } },
+    where: { locationId: patient.locationId, status: { in: QUEUE_STATUSES } },
     select: {
       id: true,
       status: true,
@@ -64,6 +65,7 @@ export async function loadPatientStatus(id: string) {
 
   return {
     id: patient.id,
+    locationId: patient.locationId,
     feedbackSubmitted,
     name: patient.name,
     checkInCode: patient.checkInCode,
@@ -133,7 +135,7 @@ function buildTimeline(status: PatientStatus) {
 export async function liveWaitEstimate() {
   const queue = await prisma.patient.findMany({
     where: { status: { in: QUEUE_STATUSES } },
-    select: { waitEstimateMin: true },
+    select: { locationId: true, waitEstimateMin: true },
   });
   const estimates = queue
     .map((row) => row.waitEstimateMin)
@@ -143,5 +145,6 @@ export async function liveWaitEstimate() {
   return {
     queueCount: queue.length,
     waitEstimateMin,
+    locations: summarizeLocationQueues(queue),
   };
 }

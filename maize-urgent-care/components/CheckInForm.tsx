@@ -6,6 +6,7 @@ import Link from "next/link";
 import { LanguageSwitch, usePatientLanguage, bodyRegionLabel } from "./PatientLanguage";
 
 import { BodyMap } from "@/components/BodyMap";
+import { DEFAULT_LOCATION, findMaizeLocation, MAIZE_LOCATIONS, type LocationId } from "@/lib/locations";
 
 const SYMPTOMS = [
   "Cough",
@@ -46,10 +47,21 @@ function formatPhone(value: string): string {
   return [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6)].filter(Boolean).join("-");
 }
 
-export function CheckInForm() {
+type FieldErrors = Record<string, string>;
+
+function fieldFeedback(id: string, error?: string) {
+  return { id, "aria-invalid": error ? true : undefined, "aria-describedby": error ? id + "-error" : undefined };
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  return message ? <span id={id + "-error"} className="mt-2 block text-sm font-medium text-[#8C2F00]">{message}</span> : null;
+}
+
+export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLocation?: LocationId }) {
   const router = useRouter();
   const { language, chooseLanguage, tr } = usePatientLanguage();
   const [step, setStep] = useState(0);
+  const [locationId, setLocationId] = useState(initialLocation);
   const [name, setName] = useState("");
   const [checkInFor, setCheckInFor] = useState<"self" | "dependent">("self");
   const [caregiverRelationship, setCaregiverRelationship] = useState("");
@@ -75,6 +87,8 @@ export function CheckInForm() {
   const [view, setView] = useState<"front" | "back">("front");
   const [bodyArea, setBodyArea] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editingFromReview, setEditingFromReview] = useState(false);
+  const [showFieldErrors, setShowFieldErrors] = useState(false);
   const [pending, setPending] = useState(false);
 
   function toggleSymptom(item: string) {
@@ -85,8 +99,55 @@ export function CheckInForm() {
 
   function changeStep(next: number) {
     setError(null);
+    setShowFieldErrors(false);
     setStep(next);
     window.scrollTo({top:0,behavior:"instant"});
+    requestAnimationFrame(() => document.getElementById("check-in-step")?.focus({ preventScroll: true }));
+  }
+
+  function editStep(next: number) {
+    setEditingFromReview(true);
+    changeStep(next);
+  }
+
+  function validateStep(): FieldErrors {
+    const issues: FieldErrors = {};
+    if (step === 0) {
+      if (checkInFor === "dependent" && !caregiverRelationship) issues.relationship = tr("Choose your relationship to the patient.");
+      if (name.trim().length < 2) issues.name = es ? "Ingresa el nombre del paciente." : "Enter the patient’s name.";
+      if (!dob || dob > new Date().toISOString().slice(0,10)) issues.dob = es ? "Ingresa una fecha de nacimiento válida." : "Enter a valid date of birth.";
+      if (phone.replace(/\D/g, "").length !== 10) issues.phone = es ? "Ingresa un teléfono de 10 dígitos." : "Enter a 10-digit phone number.";
+      if (emergencyName.trim() || emergencyPhone || emergencyRelationship.trim()) {
+        if (!emergencyName.trim()) issues["emergency-name"] = es ? "Ingresa el nombre del contacto o deja la sección en blanco." : "Enter a contact name or leave this section blank.";
+        if (emergencyPhone.replace(/\D/g, "").length !== 10) issues["emergency-phone"] = es ? "Ingresa un teléfono de 10 dígitos para el contacto." : "Enter a 10-digit contact phone number.";
+      }
+    }
+    if (step === 1) {
+      if (reason.trim().length < 3) issues.reason = es ? "Describe el motivo de la visita." : "Enter a reason for the visit.";
+      if (symptoms.length === 0) issues.symptom = es ? "Selecciona al menos una opción." : "Choose at least one option.";
+      if (symptoms.includes("Other") && !otherSymptoms.trim()) issues.other = tr("Describe your other symptoms before continuing.");
+    }
+    if (step === 2 && !bodyArea) issues.body = tr("Choose a body region or general symptoms.");
+    return issues;
+  }
+
+  const fieldErrors = showFieldErrors ? validateStep() : {};
+
+  function continueCheckIn() {
+    const firstIssue = Object.keys(validateStep())[0];
+    if (firstIssue) {
+      setShowFieldErrors(true);
+      requestAnimationFrame(() => {
+        const field = document.getElementById(firstIssue);
+        const details = field?.closest("details");
+        if (details) details.open = true;
+        field?.focus();
+        field?.scrollIntoView({ block: "center" });
+      });
+      return;
+    }
+    changeStep(editingFromReview ? 3 : step + 1);
+    setEditingFromReview(false);
   }
 
   async function submit() {
@@ -101,6 +162,7 @@ export function CheckInForm() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          locationId,
           name,
           dob,
           phone,
@@ -139,7 +201,7 @@ export function CheckInForm() {
     <main lang={language} className="premium-form mx-auto min-h-screen w-full max-w-4xl px-5 py-8 sm:px-8 lg:px-10 lg:py-12 text-[#00274C]">
       <div className="flex flex-wrap items-center justify-between gap-4"><Link href="/" className="text-sm font-semibold underline underline-offset-4">{tr("← Home")}</Link><LanguageSwitch language={language} onChange={chooseLanguage}/></div>
       <h1 className="mt-3 font-serif text-3xl sm:text-4xl">{tr("Check in")}</h1>
-      <p className="mt-2 text-sm text-[#00274C]/70">
+      <p id="check-in-step" tabIndex={-1} className="mt-2 text-sm text-[#00274C]/70">
         {language==="es"?`Paso ${step+1} de 4. Esto no es un diagnóstico. En una emergencia, llama al 911.`:`Step ${step+1} of 4. This is not a diagnosis. If this is an emergency call 911.`}
       </p>
       <p className="mt-3 rounded-xl bg-[#FFCB05]/25 px-3 py-2 text-xs font-medium">{tr("Hackathon demo — use fictional patient details only. Do not enter real insurance or personal information.")}</p>
@@ -157,6 +219,15 @@ export function CheckInForm() {
 
       {step === 0 ? (
         <section className="premium-card premium-stage mt-8 grid gap-4 p-5 sm:grid-cols-2 sm:p-8">
+          <label className="block text-sm font-semibold sm:col-span-2">
+            {es ? "Clínica de demostración" : "Demo clinic location"}
+            <select value={locationId} onChange={(event) => {
+              const selected = findMaizeLocation(event.target.value);
+              if (selected) setLocationId(selected.id);
+            }} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+              {MAIZE_LOCATIONS.map((location) => <option key={location.id} value={location.id}>{location.name[language]}</option>)}
+            </select>
+          </label>
           <fieldset className="sm:col-span-2">
             <legend className="text-sm font-semibold">{tr("Who are you checking in?")}</legend>
             <div className="mt-2 grid grid-cols-2 gap-3">
@@ -167,23 +238,27 @@ export function CheckInForm() {
           </fieldset>
           {checkInFor==="dependent" ? <label className="block text-sm font-semibold sm:col-span-2">
             {tr("Your relationship to the patient")}
-            <select value={caregiverRelationship} onChange={e=>setCaregiverRelationship(e.target.value)} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+            <select {...fieldFeedback("relationship", fieldErrors.relationship)} aria-label={tr("Your relationship to the patient")} value={caregiverRelationship} onChange={e=>setCaregiverRelationship(e.target.value)} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
               <option value="">{tr("Choose relationship")}</option><option value="parent">{tr("Parent")}</option><option value="guardian">{tr("Legal guardian")}</option><option value="other">{tr("Other caregiver")}</option>
             </select>
+            <FieldError id="relationship" message={fieldErrors.relationship} />
             <span className="mt-2 block text-xs font-normal text-[#00274C]/70">{tr("Enter the patient’s name and date of birth, and a caregiver’s contact number.")}</span>
           </label> : null}
-          <div className="sm:col-span-2"><Field label={tr(checkInFor==="dependent"?"Patient’s name":"Name")} value={name} onChange={setName} autoComplete="off" /></div>
+          <div className="sm:col-span-2"><Field id="name" error={fieldErrors.name} label={tr(checkInFor==="dependent"?"Patient’s name":"Name")} value={name} onChange={setName} autoComplete="off" /></div>
           <label className="block text-sm font-semibold">
             {tr(checkInFor==="dependent"?"Patient’s date of birth":"Date of birth")}
             <input
+              {...fieldFeedback("dob", fieldErrors.dob)}
+              aria-label={tr(checkInFor==="dependent"?"Patient’s date of birth":"Date of birth")}
               type="date"
               value={dob}
               max={new Date().toISOString().slice(0,10)}
               onChange={(event) => setDob(event.target.value)}
               className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
             />
+            <FieldError id="dob" message={fieldErrors.dob} />
           </label>
-          <Field label={tr(checkInFor==="dependent"?"Caregiver’s phone":"Phone")} value={phone} onChange={(value) => setPhone(formatPhone(value))} autoComplete="tel-national" inputMode="tel" placeholder="734-555-0100" />
+          <Field id="phone" error={fieldErrors.phone} label={tr(checkInFor==="dependent"?"Caregiver’s phone":"Phone")} value={phone} onChange={(value) => setPhone(formatPhone(value))} autoComplete="tel-national" inputMode="tel" placeholder="734-555-0100" />
           <fieldset className="mt-2 border-t border-[#00274C]/15 pt-5 sm:col-span-2">
             <legend className="sr-only">{tr("Insurance information")}</legend>
             <h2 className="text-lg font-semibold">{tr("Insurance information")} <span className="text-xs font-normal text-[#00274C]/70">{tr("(optional)")}</span></h2>
@@ -220,8 +295,8 @@ export function CheckInForm() {
             <summary className="cursor-pointer font-semibold">{es?"Contacto de emergencia (opcional)":"Emergency contact (optional)"}</summary>
             <p className="mt-2 text-xs text-[#00274C]/70">{es?"Usa solamente datos ficticios.":"Use fictional contact details only."}</p>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              <Field label={es?"Nombre del contacto":"Contact name"} value={emergencyName} onChange={v=>setEmergencyName(v.slice(0,100))} placeholder={es?"Nombre ficticio":"Fictional name"}/>
-              <Field label={es?"Teléfono de contacto":"Contact phone"} value={emergencyPhone} onChange={v=>setEmergencyPhone(formatPhone(v))} inputMode="tel" placeholder="734-555-0101"/>
+              <Field id="emergency-name" error={fieldErrors["emergency-name"]} label={es?"Nombre del contacto":"Contact name"} value={emergencyName} onChange={v=>setEmergencyName(v.slice(0,100))} placeholder={es?"Nombre ficticio":"Fictional name"}/>
+              <Field id="emergency-phone" error={fieldErrors["emergency-phone"]} label={es?"Teléfono de contacto":"Contact phone"} value={emergencyPhone} onChange={v=>setEmergencyPhone(formatPhone(v))} inputMode="tel" placeholder="734-555-0101"/>
               <Field label={es?"Relación con el paciente":"Relationship to patient"} value={emergencyRelationship} onChange={v=>setEmergencyRelationship(v.slice(0,50))} placeholder={es?"Ej. familiar":"e.g. family member"}/>
             </div>
           </details>
@@ -237,12 +312,15 @@ export function CheckInForm() {
           <label className="block text-sm font-semibold">
             {tr("Reason for the visit")}
             <textarea
+              {...fieldFeedback("reason", fieldErrors.reason)}
+              aria-label={tr("Reason for the visit")}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               rows={3}
               className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
               placeholder={tr("What made you come in today?")}
             />
+            <FieldError id="reason" message={fieldErrors.reason} />
           </label>
           <div>
             <p className="text-sm font-semibold">{tr("What symptoms are you experiencing?")}</p>
@@ -252,6 +330,7 @@ export function CheckInForm() {
                 const active = symptoms.includes(item);
                 return (
                   <button
+                    {...(item === SYMPTOMS[0] ? fieldFeedback("symptom", fieldErrors.symptom) : {})}
                     key={item}
                     type="button"
                     aria-pressed={active}
@@ -267,8 +346,10 @@ export function CheckInForm() {
                 );
               })}
             </div>
+            <FieldError id="symptom" message={fieldErrors.symptom} />
             {symptoms.includes("Other") ? <label className="mt-4 block text-sm font-semibold">{tr("Describe other symptoms")}
-              <textarea value={otherSymptoms} onChange={e=>setOtherSymptoms(e.target.value)} rows={3} placeholder={tr("Describe the symptoms in your own words")} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal" />
+              <textarea {...fieldFeedback("other", fieldErrors.other)} aria-label={tr("Describe other symptoms")} value={otherSymptoms} onChange={e=>setOtherSymptoms(e.target.value)} rows={3} placeholder={tr("Describe the symptoms in your own words")} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal" />
+              <FieldError id="other" message={fieldErrors.other} />
             </label>:null}
           </div>
           <label className="block text-sm font-semibold">{tr("When did the symptoms start? (optional)")}
@@ -302,8 +383,9 @@ export function CheckInForm() {
       ) : null}
 
       {step === 2 ? (
-        <section className="mt-8">
+        <section id="body" tabIndex={-1} aria-describedby={fieldErrors.body ? "body-error" : undefined} aria-label={tr("Body map")} className="mt-8">
           <p className="mb-3 text-sm text-[#00274C]/80">{tr("Rotate the model and tap a region, or choose a precise location from the list. Select general symptoms if there is no specific location.")}</p>
+          <FieldError id="body" message={fieldErrors.body} />
           <div className="premium-card premium-stage p-4">
             <BodyMap view={view} selected={bodyArea} onSelect={setBodyArea} onViewChange={setView} language={language} />
           </div>
@@ -315,7 +397,8 @@ export function CheckInForm() {
           <h2 className="font-serif text-2xl">{tr("Review your check-in")}</h2>
           <p className="text-sm text-[#00274C]/70">{tr("Make sure the fictional information is correct before sending it to the clinic.")}</p>
           <div className="rounded-xl border border-[#00274C]/15 p-4">
-            <div className="flex justify-between"><h3 className="font-semibold">{tr("Patient details")}</h3><button type="button" onClick={()=>changeStep(0)} className="cursor-pointer text-sm font-semibold underline">{tr("Edit")}</button></div>
+            <div className="flex justify-between"><h3 className="font-semibold">{tr("Patient details")}</h3><button type="button" disabled={pending} aria-label={tr("Edit") + ": " + tr("Patient details")} onClick={()=>editStep(0)} className="cursor-pointer text-sm font-semibold underline">{tr("Edit")}</button></div>
+            <p className="mt-2 text-sm font-medium">{findMaizeLocation(locationId)?.name[language]}</p>
             <p className="mt-2 break-words text-sm">{name} · {dob}</p><p className="text-sm">{phone}{checkInFor==="dependent"?" · "+(language==="es"?"cuidador":"caregiver")+" ("+tr(caregiverRelationship)+")":""}</p>
             {emergencyName?<p className="mt-2 text-sm break-words">{es?"Contacto de emergencia":"Emergency contact"}: {emergencyName} · {emergencyPhone}{emergencyRelationship?" · "+emergencyRelationship:""}</p>:null}
             {preferredPharmacy?<p className="mt-2 text-sm break-words">{es?"Farmacia preferida":"Preferred pharmacy"}: {preferredPharmacy}</p>:null}
@@ -323,7 +406,7 @@ export function CheckInForm() {
             <p className="mt-2 text-sm">{tr("Coverage")}: {tr(insuranceCoverage==="insured"?"Insured (demo)":insuranceCoverage==="self_pay"?"Self-pay":insuranceCoverage==="unsure"?"Not sure":"Not provided")}</p>
           </div>
           <div className="rounded-xl border border-[#00274C]/15 p-4">
-            <div className="flex justify-between"><h3 className="font-semibold">{tr("Symptoms and history")}</h3><button type="button" onClick={()=>changeStep(1)} className="cursor-pointer text-sm font-semibold underline">{tr("Edit")}</button></div>
+            <div className="flex justify-between"><h3 className="font-semibold">{tr("Symptoms and history")}</h3><button type="button" disabled={pending} aria-label={tr("Edit") + ": " + tr("Symptoms and history")} onClick={()=>editStep(1)} className="cursor-pointer text-sm font-semibold underline">{tr("Edit")}</button></div>
             <p className="mt-2 whitespace-pre-wrap break-words text-sm">{reason}</p>
             <p className="mt-1 text-sm">{symptoms.map(item=>item==="Other"?otherSymptoms:tr(SYMPTOM_LABELS[item]??item)).join(", ")} · {language==="es"?"Dolor":"Pain"} {pain}/10</p>
             {symptomOnset?<p className="mt-1 text-sm">{language==="es"?"Inicio":"Started"}: {tr(symptomOnset)}</p>:null}
@@ -332,7 +415,7 @@ export function CheckInForm() {
             {medicalHistory?<p className="mt-1 break-words text-sm">{language==="es"?"Antecedentes":"History"}: {medicalHistory}</p>:null}
           </div>
           <div className="rounded-xl border border-[#00274C]/15 p-4">
-            <div className="flex justify-between"><h3 className="font-semibold">{tr("Body region")}</h3><button type="button" onClick={()=>changeStep(2)} className="cursor-pointer text-sm font-semibold underline">{tr("Edit")}</button></div>
+            <div className="flex justify-between"><h3 className="font-semibold">{tr("Body region")}</h3><button type="button" disabled={pending} aria-label={tr("Edit") + ": " + tr("Body region")} onClick={()=>editStep(2)} className="cursor-pointer text-sm font-semibold underline">{tr("Edit")}</button></div>
             <p className="mt-2 text-sm capitalize">{bodyArea?bodyRegionLabel(bodyArea,language):tr("Not selected")}{bodyArea && bodyArea!=="general"?" · "+tr(view):""}</p>
           </div>
           <p className="rounded-xl bg-[#FFCB05]/20 p-3 text-xs">{tr("This demonstration does not verify insurance, provide medical advice, or replace clinician review.")}</p>
@@ -342,7 +425,7 @@ export function CheckInForm() {
       {error ? <p role="alert" className="premium-toast mt-4 border-l-4 border-l-[#8C2F00] text-sm font-semibold text-[#8C2F00]">{tr(error)}</p> : null}
 
       <div className="premium-sticky mt-8 flex gap-3 sm:ml-auto sm:max-w-md">
-        {step > 0 ? (
+        {step > 0 && !editingFromReview ? (
           <button
             type="button"
             disabled={pending}
@@ -358,31 +441,10 @@ export function CheckInForm() {
         {step < 3 ? (
           <button
             type="button"
-            onClick={() => {
-              if (step === 0 && (name.trim().length < 2 || !dob || dob > new Date().toISOString().slice(0,10) || phone.replace(/\D/g, "").length !== 10)) {
-                setError("Enter a patient name, valid date of birth, and 10-digit phone number.");
-                return;
-              }
-              if (step === 0 && (emergencyName.trim() || emergencyPhone || emergencyRelationship.trim()) && (!emergencyName.trim() || emergencyPhone.replace(/\D/g,"").length!==10)) {setError("Enter an emergency contact name and 10-digit phone number, or leave the section blank.");return;}
-              if (step === 0 && checkInFor === "dependent" && !caregiverRelationship) {
-                setError("Choose your relationship to the patient.");
-                return;
-              }
-              if (step === 1 && (reason.trim().length < 3 || symptoms.length === 0)) {
-                setError("Add a reason and at least one symptom.");
-                return;
-              }
-              setError(null);
-              if (step === 1 && symptoms.includes("Other") && !otherSymptoms.trim()) {
-                setError("Describe your other symptoms before continuing.");
-                return;
-              }
-              if (step === 2 && !bodyArea) { setError("Choose a body region or general symptoms."); return; }
-              changeStep(step+1);
-            }}
+            onClick={continueCheckIn}
             className="flex-1 rounded-full bg-[#00274C] px-5 py-3 font-semibold text-[#FFCB05] shadow-sm hover:bg-[#123d66] hover:shadow-md active:bg-[#001b35] active:shadow-none cursor-pointer select-none transition-[transform,background-color,box-shadow] duration-150 ease-out active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00274C] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:active:scale-100"
           >
-            {tr("Continue →")}
+            {editingFromReview ? (es ? "Volver a la revisión →" : "Return to review →") : tr("Continue →")}
           </button>
         ) : (
           <button
@@ -400,6 +462,8 @@ export function CheckInForm() {
 }
 
 function Field({
+  id,
+  error,
   label,
   value,
   onChange,
@@ -407,6 +471,8 @@ function Field({
   inputMode,
   placeholder,
 }: {
+  id?: string;
+  error?: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -415,17 +481,21 @@ function Field({
   placeholder?: string;
 }) {
   return (
-    <label className="block text-sm font-semibold">
-      {label}
-      <input
-        value={value}
-        autoComplete={autoComplete}
-        inputMode={inputMode}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-        className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
-      />
-    </label>
+    <div>
+      <label className="block text-sm font-semibold">
+        {label}
+        <input
+          {...(id ? fieldFeedback(id, error) : {})}
+          value={value}
+          autoComplete={autoComplete}
+          inputMode={inputMode}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+          className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
+        />
+      </label>
+      {id ? <FieldError id={id} message={error} /> : null}
+    </div>
   );
 }
 

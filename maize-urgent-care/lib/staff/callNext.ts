@@ -9,8 +9,12 @@ import {
   staffIdempotencyKey,
 } from "@/lib/staff/http";
 import { recordEvent } from "@/lib/staff/recordEvent";
+import { DEFAULT_LOCATION, type LocationId } from "@/lib/locations";
+import { CARE_FOCUS, isCareFocus, type CareFocus } from "@/lib/careFocus";
+import { staffLocationOrCentral } from "@/lib/staff/location";
 
 export type CallNextResult = {
+  locationId: LocationId;
   patientId: string;
   patientName: string;
   status: "called";
@@ -28,30 +32,37 @@ export async function callNext(options: {
   body: Record<string, unknown>;
 }): Promise<{ replayed: boolean; result: CallNextResult }> {
   rejectIfBearer(options.req);
+  const { id: locationId, name } = staffLocationOrCentral(options.body.locationId);
   const replay = await replayStaffHeader<CallNextResult>(options.req, options.body);
-  if (replay) return replay;
+  if (replay) {
+    if ((replay.result.locationId ?? DEFAULT_LOCATION) !== locationId) {
+      throw new ApiError(409, "idempotency_location", "This call was saved for another clinic.");
+    }
+    return replay;
+  }
 
-  const plan = await planCallNext();
+  const plan = await planCallNext(locationId);
   const key = staffIdempotencyKey(
     options.req,
     options.body,
     `patient.called:${plan.patientId}`,
   );
 
-  return runStaffMutation(key, async () => {
-    const again = await planCallNext();
+  const outcome = await runStaffMutation(key, async () => {
+    const again = await planCallNext(locationId);
     if (
       again.patientId !== plan.patientId ||
+      again.careFocus !== plan.careFocus ||
       again.roomId !== plan.roomId ||
       again.providerId !== plan.providerId
     ) {
       throw new ApiError(409, "queue_changed", "The queue changed. Call next was not applied.");
     }
 
-    const statusPageText = `Go to ${again.roomName}. ${DISCLAIMER}`;
+    const statusPageText = `Go to ${again.roomName} at ${name.en}. ${DISCLAIMER}`;
     await prisma.$transaction(async (tx) => {
       const claimed = await tx.patient.updateMany({
-        where: { id: again.patientId, status: { in: ["waiting", "escalated"] } },
+        where: { id: again.patientId, locationId, careFocus: again.careFocus, status: { in: ["waiting", "escalated"] } },
         data: {
           status: "called",
           roomId: again.roomId,
@@ -64,25 +75,22 @@ export async function callNext(options: {
       }
 
       const roomClaim = await tx.room.updateMany({
-        where: { id: again.roomId, status: "available" },
+        where: { id: again.roomId, locationId, status: "available" },
         data: { status: "occupied" },
       });
       if (roomClaim.count !== 1) {
         throw new ApiError(409, "no_room_available", "No room is available. Call next was not applied.");
       }
 
-      if (again.providerStatus === "available") {
-        const providerClaim = await tx.provider.updateMany({
-          where: { id: again.providerId, status: "available" },
-          data: { status: "with_patient" },
-        });
-        if (providerClaim.count !== 1) {
-          throw new ApiError(
-            409,
-            "no_provider_available",
-            "No provider is available. Call next was not applied.",
-          );
-        }
+      const providerClaim = await tx.provider.updateMany({
+        where: {
+          id: again.providerId, locationId, status: "available", role: "physician",
+          careFocuses: { has: again.careFocus ?? "general" },
+        },
+        data: { status: "with_patient" },
+      });
+      if (providerClaim.count !== 1) {
+        throw new ApiError(409, "no_provider_available", "No provider is available. Call next was not applied.");
       }
 
       await recordEvent(tx, {
@@ -93,6 +101,8 @@ export async function callNext(options: {
         providerId: again.providerId,
         idempotencyKey: key,
         payload: {
+          location_id: locationId,
+          care_focus: again.careFocus,
           room_id: again.roomId,
           room_name: again.roomName,
           provider_id: again.providerId,
@@ -116,6 +126,7 @@ export async function callNext(options: {
     });
 
     return {
+      locationId,
       patientId: again.patientId,
       patientName: again.patientName,
       status: "called" as const,
@@ -125,21 +136,25 @@ export async function callNext(options: {
       providerName: again.providerName,
     };
   });
+  if ((outcome.result.locationId ?? DEFAULT_LOCATION) !== locationId) {
+    throw new ApiError(409, "idempotency_location", "This call was saved for another clinic.");
+  }
+  return outcome;
 }
 
 type Plan = {
+  careFocus: CareFocus | null;
   patientId: string;
   patientName: string;
   roomId: string;
   roomName: string;
   providerId: string;
   providerName: string;
-  providerStatus: "available" | "late";
 };
 
-async function planCallNext(): Promise<Plan> {
+async function planCallNext(locationId: LocationId): Promise<Plan> {
   const patients = await prisma.patient.findMany({
-    where: { status: { in: ["waiting", "escalated"] } },
+    where: { locationId, status: { in: ["waiting", "escalated"] } },
     include: { redFlagAcks: true, provider: true },
   });
   patients.sort((a, b) => {
@@ -178,41 +193,42 @@ async function planCallNext(): Promise<Plan> {
   if (!patient) {
     throw new ApiError(409, "no_patient_waiting", "No patient is waiting. Call next was not applied.");
   }
+  if (patient.careFocus !== null && !isCareFocus(patient.careFocus)) {
+    throw new ApiError(409, "invalid_care_focus", "Review this visit’s demo care focus before calling.");
+  }
+  const careFocus = patient.careFocus;
+  const requiredFocus = careFocus ?? "general";
 
-  const rooms = await prisma.room.findMany({ where: { status: "available" } });
+  const rooms = await prisma.room.findMany({ where: { locationId, status: "available" } });
   rooms.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
   const room = rooms[0];
   if (!room) {
     throw new ApiError(409, "no_room_available", "No room is available. Call next was not applied.");
   }
 
-  let provider = patient.provider;
-  let providerStatus: "available" | "late" | null = null;
-  if (provider && (provider.status === "available" || provider.status === "late")) {
-    providerStatus = provider.status;
-  } else {
-    const available = await prisma.provider.findMany({
-      where: { status: "available" },
+  const assigned = patient.provider;
+  const provider = assigned?.locationId === locationId && assigned.role === "physician" &&
+    assigned.careFocuses.includes(requiredFocus) && assigned.status === "available"
+    ? assigned
+    : await prisma.provider.findFirst({
+      where: { locationId, status: "available", role: "physician", careFocuses: { has: requiredFocus } },
       orderBy: { name: "asc" },
     });
-    provider = available[0] ?? null;
-    providerStatus = provider ? "available" : null;
-  }
-  if (!provider || !providerStatus) {
+  if (!provider) {
     throw new ApiError(
       409,
       "no_provider_available",
-      "No provider is available. Call next was not applied.",
+      careFocus ? `No available doctor at this clinic matches ${CARE_FOCUS[careFocus].toLowerCase()}. Call next was not applied.` : "No provider is available. Call next was not applied.",
     );
   }
 
   return {
+    careFocus,
     patientId: patient.id,
     patientName: patient.name,
     roomId: room.id,
     roomName: room.name,
     providerId: provider.id,
     providerName: provider.name,
-    providerStatus,
   };
 }

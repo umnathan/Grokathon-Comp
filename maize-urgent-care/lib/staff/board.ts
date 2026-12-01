@@ -2,6 +2,9 @@ import { Prisma } from "@prisma/client";
 
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
+import { isCareFocus } from "@/lib/careFocus";
+import { getDoctorAvailability } from "@/lib/staff/providers";
+import { findMaizeLocation } from "@/lib/locations";
 import {
   type BoardPatient,
   type BoardResponse,
@@ -46,6 +49,9 @@ export function toBoardPatient(
   const redFlags = rank.redFlags;
   return {
     queuePosition,
+    locationId: row.locationId,
+    careFocus: row.careFocus,
+    locationName: findMaizeLocation(row.locationId)?.name.en,
     queueGroup: queueGroup(rank),
     id: row.id,
     visitId: row.visit?.id ?? null,
@@ -90,10 +96,15 @@ export async function loadBoard(): Promise<BoardResponse> {
     compareBoardRank(toRankInput(a), toRankInput(b)),
   );
 
+  const positions = new Map<string, number>();
   return {
     generatedAt: new Date().toISOString(),
     disclaimer: DISCLAIMER,
-    patients: ordered.map((row, index) => toBoardPatient(row, index + 1)),
+    patients: ordered.map((row) => {
+      const position = (positions.get(row.locationId) ?? 0) + 1;
+      positions.set(row.locationId, position);
+      return toBoardPatient(row, position);
+    }),
   };
 }
 
@@ -112,10 +123,14 @@ export async function loadStaffPatient(id: string): Promise<StaffPatientResponse
   const board = await loadBoard();
   const onBoard = board.patients.find((patient) => patient.id === id);
   const { events, ...patientRow } = row;
+  const doctorAvailability = ["checked_in", "triaging", "waiting", "escalated"].includes(row.status)
+    ? await getDoctorAvailability(row.locationId, isCareFocus(row.careFocus) ? row.careFocus : "general")
+    : null;
 
   return {
     disclaimer: DISCLAIMER,
     patient: onBoard ?? toBoardPatient(patientRow, null),
+    doctorAvailability,
     events: events.map(toEventJson),
   };
 }

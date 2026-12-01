@@ -13,6 +13,9 @@ const STATUS_LABELS: Record<string, string> = {
   occupied: "Occupied",
   cleaning: "Cleaning",
   down: "Down",
+  with_patient: "With patient",
+  late: "Late",
+  off: "Off duty",
 };
 
 export const GROUP_LABEL: Record<QueueGroup, string> = {
@@ -46,6 +49,17 @@ export function formatWhen(iso: string): string {
 
 export function formatClock(iso: string): string {
   return clockFormat.format(new Date(iso));
+}
+
+export function formatElapsed(start: string, now: number): string {
+  const elapsed = now - Date.parse(start);
+  if (!Number.isFinite(elapsed)) return "—";
+  const minutes = Math.max(0, Math.floor(elapsed / 60_000));
+  if (minutes < 1) return "<1 min";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder ? `${hours} hr ${remainder} min` : `${hours} hr`;
 }
 
 export function asRecord(value: unknown): Record<string, unknown> {

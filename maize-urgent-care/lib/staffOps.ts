@@ -4,6 +4,8 @@ import { DISCLAIMER, esiLabel } from "@/lib/copy";
 import { prisma } from "@/lib/db";
 import { runDischargeFallback } from "@/lib/discharge";
 import { withIdempotency } from "@/lib/idempotency";
+import { DEFAULT_LOCATION, type LocationId } from "@/lib/locations";
+import { eventLocation } from "@/lib/staff/location";
 import { postGrokWebhook } from "@/lib/webhooks";
 
 export class StaffError extends Error {
@@ -107,10 +109,10 @@ export async function getBoard() {
   };
 }
 
-export async function callNext() {
+export async function callNext(locationId: LocationId = DEFAULT_LOCATION) {
   return prisma.$transaction(async (tx) => {
     const ranked = await tx.patient.findMany({
-      where: { status: { in: ["waiting", "escalated"] } },
+      where: { locationId, status: { in: ["waiting", "escalated"] } },
       include: { redFlagAcks: true },
       orderBy: [{ arrivedAt: "asc" }],
     });
@@ -138,15 +140,15 @@ export async function callNext() {
         blockingPatientIds: blockers.map((patient) => patient.id),
       });
     }
-    const rooms = await tx.room.findMany({ where: { status: "available" }, orderBy: { name: "asc" } });
+    const rooms = await tx.room.findMany({ where: { locationId, status: "available" }, orderBy: { name: "asc" } });
     if (rooms.length === 0) {
       throw new StaffError(409, { error: "no_room_available", message: "No room is available. Call next was not applied." });
     }
     const patient = ranked[index];
     let provider = patient.providerId ? await tx.provider.findUnique({ where: { id: patient.providerId } }) : null;
-    const keepAssigned = provider && (provider.status === "available" || provider.status === "late");
+    const keepAssigned = provider?.locationId === locationId && (provider.status === "available" || provider.status === "late");
     if (!keepAssigned) {
-      provider = await tx.provider.findFirst({ where: { status: "available" }, orderBy: { name: "asc" } });
+      provider = await tx.provider.findFirst({ where: { locationId, status: "available" }, orderBy: { name: "asc" } });
     }
     if (!provider) {
       throw new StaffError(409, { error: "no_provider_available", message: "No provider is available. Call next was not applied." });
@@ -509,7 +511,7 @@ export async function setRoomStatus(roomId: string, status: "available" | "down"
 export async function addRoom(name: string) {
   const trimmed = name.trim();
   if (!trimmed) throw new StaffError(400, { error: "bad_name", message: "Room name is required." });
-  const existing = await prisma.room.findUnique({ where: { name: trimmed } });
+  const existing = await prisma.room.findUnique({ where: { locationId_name: { locationId: DEFAULT_LOCATION, name: trimmed } } });
   if (existing) throw new StaffError(409, { error: "duplicate_room", message: `${trimmed} already exists.` });
   const room = await prisma.room.create({ data: { name: trimmed, status: "available" } });
   return { room };
@@ -761,11 +763,18 @@ export async function listEvents() {
     take: 200,
     include: { patient: true },
   });
+  const [rooms, providers] = await Promise.all([
+    prisma.room.findMany({ where: { id: { in: events.flatMap((event) => event.roomId ? [event.roomId] : []) } }, select: { id: true, locationId: true } }),
+    prisma.provider.findMany({ where: { id: { in: events.flatMap((event) => event.providerId ? [event.providerId] : []) } }, select: { id: true, locationId: true } }),
+  ]);
+  const roomLocations = new Map(rooms.map((room) => [room.id, room.locationId]));
+  const providerLocations = new Map(providers.map((provider) => [provider.id, provider.locationId]));
   return events.map((event) => ({
     id: event.id,
     type: event.type,
     actor: event.actor,
     patientName: event.patient?.name ?? null,
+    locationId: eventLocation(event.payload, event.patient?.locationId, roomLocations.get(event.roomId ?? ""), providerLocations.get(event.providerId ?? "")),
     occurredAt: event.occurredAt,
     payload: event.payload,
   }));

@@ -140,15 +140,23 @@ async function decide(
 
   if (task.type === "reassign_provider") {
     const payload = asRecord(task.payload);
-    const providerId = typeof payload.provider_id === "string" ? payload.provider_id : null;
+    const selectedProvider = payload.provider_id ?? payload.to_provider_id;
+    const providerId = typeof selectedProvider === "string" ? selectedProvider : null;
     if (!task.patientId || !providerId) {
       throw new ApiError(409, "reassign_missing", "This reassignment does not name a provider.");
     }
     await prisma.$transaction(async (tx) => {
-      await tx.patient.update({
-        where: { id: task.patientId! },
+      const patient = await tx.patient.findUnique({ where: { id: task.patientId! }, select: { locationId: true, careFocus: true } });
+      const provider = await tx.provider.findUnique({ where: { id: providerId } });
+      if (!patient || provider?.locationId !== patient.locationId || provider.status !== "available" ||
+        !provider.careFocuses.includes(patient.careFocus ?? "general")) {
+        throw new ApiError(409, "provider_unavailable", "That doctor is unavailable or does not match this visit’s clinic and demo care focus.");
+      }
+      const assigned = await tx.patient.updateMany({
+        where: { id: task.patientId!, locationId: patient.locationId, careFocus: patient.careFocus },
         data: { providerId },
       });
+      if (assigned.count !== 1) throw new ApiError(409, "visit_changed", "The visit changed. Refresh before reassigning.");
       await tx.task.update({
         where: { id: task.id },
         data: { status: "approved", decidedBy, decisionNote, decidedAt },

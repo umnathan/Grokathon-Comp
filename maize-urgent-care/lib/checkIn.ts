@@ -1,10 +1,12 @@
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
 import { appendEvent } from "@/lib/events";
+import { DEFAULT_LOCATION, findMaizeLocation, type LocationId } from "@/lib/locations";
 import { runTriageFallback } from "@/lib/triage";
 import { postGrokWebhook } from "@/lib/webhooks";
 
 export type CheckInInput = {
+  locationId?: LocationId;
   name: string;
   dob: string;
   phone: string;
@@ -55,6 +57,8 @@ export function parseCheckIn(body: unknown): CheckInInput {
     throw new CheckInError("Check-in body must be a JSON object.");
   }
   const record = body as Record<string, unknown>;
+  const location = findMaizeLocation(record.locationId ?? DEFAULT_LOCATION);
+  if (!location) throw new CheckInError("Choose a Maize location.");
   const name = stringField(record.name, "Name");
   const dob = stringField(record.dob, "Date of birth");
   const phone = stringField(record.phone, "Phone");
@@ -105,7 +109,7 @@ export function parseCheckIn(body: unknown): CheckInInput {
     if (!emergencyName || !emergencyPhone || !/^\d{3}-\d{3}-\d{4}$/.test(emergencyPhone)) throw new CheckInError("Enter an emergency contact name and 10-digit phone number, or leave the section blank.");
   }
   const preferredPharmacy = optionalNote(record.preferredPharmacy)?.slice(0,150);
-  return { emergencyName, emergencyPhone, emergencyRelationship, preferredPharmacy, name, dob, phone, reason, symptoms, pain, bodyArea, bodyView, checkInFor, caregiverRelationship, insuranceCoverage, insurancePlan, insuranceMemberId, insuranceGroupId, symptomOnset, allergies: optionalNote(record.allergies), medications: optionalNote(record.medications), medicalHistory: optionalNote(record.medicalHistory) };
+  return { locationId: location.id, emergencyName, emergencyPhone, emergencyRelationship, preferredPharmacy, name, dob, phone, reason, symptoms, pain, bodyArea, bodyView, checkInFor, caregiverRelationship, insuranceCoverage, insurancePlan, insuranceMemberId, insuranceGroupId, symptomOnset, allergies: optionalNote(record.allergies), medications: optionalNote(record.medications), medicalHistory: optionalNote(record.medicalHistory) };
 }
 
 function stringField(value: unknown, label: string): string {
@@ -137,6 +141,7 @@ export async function createCheckIn(input: CheckInInput) {
 
   const patient = await prisma.patient.create({
     data: {
+      locationId: input.locationId ?? DEFAULT_LOCATION,
       name: input.name,
       age,
       symptoms,

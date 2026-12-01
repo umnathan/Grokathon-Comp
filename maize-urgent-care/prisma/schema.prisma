@@ -96,6 +96,7 @@ enum MsgChannel {
 
 model Patient {
   id                     String        @id @default(cuid())
+  locationId             String        @default("central")
   name                   String
   age                    Int?
   symptoms               String
@@ -114,6 +115,7 @@ model Patient {
   escalateAcknowledgedBy String?
   triageReason           String?
   recommendedRole        String?
+  careFocus              String?
   waitEstimateMin        Int?
   waitLow                Int?
   waitHigh               Int?
@@ -133,6 +135,8 @@ model Patient {
   tasks                  Task[]
   events                 Event[]
   messages               Message[]
+
+  @@index([locationId, status])
 }
 
 model RedFlagAcknowledgement {
@@ -149,22 +153,30 @@ model RedFlagAcknowledgement {
 
 model Room {
   id         String     @id @default(cuid())
-  name       String     @unique
+  name       String
+  locationId String     @default("central")
   status     RoomStatus @default(available)
   downReason String?
   patients   Patient[]
   updatedAt  DateTime   @updatedAt
+
+  @@unique([locationId, name])
+  @@index([locationId, status])
 }
 
 model Provider {
   id             String         @id @default(cuid())
+  locationId     String         @default("central")
   name           String
   role           String
+  careFocuses    String[]       @default(["general"])
   status         ProviderStatus @default(available)
   lateMinutes    Int?
   expectedBackAt DateTime?
   patients       Patient[]
   updatedAt      DateTime       @updatedAt
+
+  @@index([locationId, status])
 }
 
 model Visit {
