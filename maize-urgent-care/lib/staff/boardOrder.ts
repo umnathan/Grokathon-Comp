@@ -24,6 +24,7 @@ export type RedFlagAckJson = {
 
 /** One row on `GET /api/staff/board`. `queuePosition` is computed, not stored. */
 export type BoardPatient = {
+  locationId: string;
   locationName?: string;
   queuePosition: number | null;
   queueGroup: QueueGroup;

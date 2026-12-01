@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { findMaizeLocation } from "@/lib/locations";
 import { sendJson } from "./api-client";
 import { formatWhen, statusLabel } from "./format";
+import { useStaffLocation } from "./staff-location";
 
 type RoomJson = {
   id: string;
+  locationId: string;
   name: string;
   status: "available" | "occupied" | "cleaning" | "down";
   downReason: string | null;
@@ -21,6 +24,7 @@ const outlineButton =
   "rounded-full border border-[#00274c] bg-white px-4 py-2 text-sm font-semibold text-[#00274c] disabled:opacity-60";
 
 export function RoomsView() {
+  const { location } = useStaffLocation();
   const [rooms, setRooms] = useState<RoomJson[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -63,6 +67,7 @@ export function RoomsView() {
   }, [reloadToken]);
 
   async function addRoom() {
+    if (!location) return;
     const key = "add";
     if (!name.trim()) {
       setActionError({ key, message: "Enter a room name." });
@@ -71,7 +76,7 @@ export function RoomsView() {
     setPending(key);
     setActionError(null);
     try {
-      await sendJson("/api/rooms", "POST", { name: name.trim() });
+      await sendJson("/api/rooms", "POST", { name: name.trim(), locationId: location.id });
       setName("");
       reload();
     } catch (error) {
@@ -108,11 +113,12 @@ export function RoomsView() {
   }
 
   async function callNextPatient() {
+    if (!location) return;
     const key = "call-next";
     setPending(key);
     setActionError(null);
     try {
-      await sendJson("/api/rooms/call-next", "POST", {});
+      await sendJson("/api/rooms/call-next", "POST", { locationId: location.id });
       reload();
     } catch (error) {
       setActionError({
@@ -141,21 +147,24 @@ export function RoomsView() {
     }
   }
 
+  const visibleRooms = (rooms ?? []).filter((room) => !location || room.locationId === location.id);
+
   return (
     <div>
       <h1 className="text-2xl font-semibold">Rooms</h1>
+      <p className="mt-1 font-semibold">{location?.name.en ?? "All clinics"}</p>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#00274c]/80">
         Mark a room down when it cannot take a patient, and mark it available when
         it is ready again. A cleaning room can also be marked available. Call next
-        uses the free room with the lowest name. This refreshes every 3 seconds.
+        uses the first available room by name at the selected clinic. This refreshes every 3 seconds.
       </p>
       <button
         type="button"
         className={`${blueButton} mt-4`}
-        disabled={pending === "call-next"}
+        disabled={!location || pending !== null}
         onClick={() => void callNextPatient()}
       >
-        {pending === "call-next" ? "Calling…" : "Call next"}
+        {pending === "call-next" ? "Calling…" : location ? `Call next at ${location.name.en}` : "Call next"}
       </button>
       {actionError?.key === "call-next" ? (
         <p className="mt-2 text-sm" role="alert">
@@ -163,7 +172,7 @@ export function RoomsView() {
         </p>
       ) : null}
 
-      <form
+      {!location ? <p className="mt-3 text-sm">Choose a clinic to call a patient or add a room.</p> : <form
         className="mt-6 flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault();
@@ -179,10 +188,10 @@ export function RoomsView() {
             placeholder="Room 4"
           />
         </label>
-        <button type="submit" className={blueButton} disabled={pending === "add"}>
+        <button type="submit" className={blueButton} disabled={pending !== null}>
           {pending === "add" ? "Adding…" : "Add room"}
         </button>
-      </form>
+      </form>}
       {actionError?.key === "add" ? (
         <p className="mt-2 text-sm" role="alert">
           {actionError.message}
@@ -194,9 +203,10 @@ export function RoomsView() {
           {loadError}
         </p>
       ) : null}
+      {rooms && visibleRooms.length === 0 ? <p className="mt-6 text-sm">No rooms at this clinic yet.</p> : null}
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {(rooms ?? []).map((room) => {
+        {visibleRooms.map((room) => {
           const canDown = room.status === "available" || room.status === "occupied" || room.status === "cleaning";
           const canAvailable = room.status === "down" || room.status === "cleaning";
           const downKey = `down:${room.id}`;
@@ -207,6 +217,7 @@ export function RoomsView() {
                 <h2 className="text-lg font-semibold">{room.name}</h2>
                 <StatusPill status={room.status} />
               </div>
+              <p className="mt-1 text-sm">{findMaizeLocation(room.locationId)?.name.en}</p>
               <p className="mt-2 text-xs text-[#00274c]/60">Updated {formatWhen(room.updatedAt)} ET</p>
               {room.downReason ? (
                 <p className="mt-3 text-sm leading-relaxed">

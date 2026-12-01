@@ -186,11 +186,11 @@ export async function runProviderLate(providerId = PROV_SYN_LEE, minutes = 30) {
       throw new ScenarioError(409, { error: "illegal_transition", message: `${provider.name} cannot be marked late from ${provider.status}.` });
     }
     const affected = await prisma.patient.findMany({
-      where: { providerId, status: { in: ["waiting", "escalated", "called"] } },
+      where: { providerId, locationId: provider.locationId, status: { in: ["waiting", "escalated", "called"] } },
       orderBy: { arrivedAt: "asc" },
     });
     const alternate = await prisma.provider.findFirst({
-      where: { id: { not: providerId }, status: "available" },
+      where: { id: { not: providerId }, locationId: provider.locationId, status: "available" },
       orderBy: { name: "asc" },
     });
     const primary = affected[0];
@@ -334,7 +334,7 @@ export async function runRoomDown(roomId = ROOM_SYN_3, reason = "Exam light fail
     const occupant = await prisma.patient.findFirst({
       where: { roomId, status: { in: ["called", "in_progress", "waiting", "escalated"] } },
     });
-    const openRooms = await prisma.room.count({ where: { status: "available", id: { not: roomId } } });
+    const openRooms = await prisma.room.count({ where: { locationId: room.locationId, status: "available", id: { not: roomId } } });
     const issue = `${room.name} is down`;
     const why = occupant
       ? `${occupant.name} is assigned to ${room.name}.`
@@ -368,13 +368,14 @@ export async function runRoomDown(roomId = ROOM_SYN_3, reason = "Exam light fail
       recommended_action: action,
       expected_benefit: benefit,
       room: { id: room.id, name: room.name, status: "down", down_reason: reason },
+      locationId: room.locationId,
       occupantId: occupant?.id ?? null,
       openRooms,
     };
   });
   if (!wrapped.replayed) {
     const waiting = await prisma.patient.findMany({
-      where: { status: { in: ["waiting", "escalated"] } },
+      where: { locationId: wrapped.result.locationId, status: { in: ["waiting", "escalated"] } },
       select: { id: true },
     });
     const affectedIds = [...(wrapped.result.occupantId ? [wrapped.result.occupantId] : []), ...waiting.map((patient) => patient.id)];
@@ -395,7 +396,8 @@ async function fillRoomDown(roomId: string, occupantId: string | null, hasOpenRo
   const key = `scenario-result:room.down:${roomId}`;
   await withIdempotency(key, "scenario-fill", async () => {
     const room = await prisma.room.findUnique({ where: { id: roomId } });
-    const waiting = await prisma.patient.findMany({ where: { status: { in: ["waiting", "escalated"] } } });
+    if (!room) return { taskId: null };
+    const waiting = await prisma.patient.findMany({ where: { locationId: room.locationId, status: { in: ["waiting", "escalated"] } } });
     for (const patient of waiting) {
       const wait = (patient.waitEstimateMin ?? 20) + 10;
       await prisma.patient.update({
@@ -408,10 +410,10 @@ async function fillRoomDown(roomId: string, occupantId: string | null, hasOpenRo
         `Hi ${patient.name}, an update on your visit: your estimated wait is now about ${wait} minutes. This is an estimate, not a guarantee, and it can change.`,
       );
     }
-    if (occupantId && hasOpenRoom && room) {
+    if (occupantId && hasOpenRoom) {
       const occupant = await prisma.patient.findUnique({ where: { id: occupantId } });
-      const alternate = await prisma.room.findFirst({ where: { status: "available" }, orderBy: { name: "asc" } });
-      if (occupant && alternate && (occupant.status === "called" || occupant.status === "in_progress")) {
+      const alternate = await prisma.room.findFirst({ where: { locationId: room.locationId, status: "available" }, orderBy: { name: "asc" } });
+      if (occupant?.locationId === room.locationId && alternate && (occupant.status === "called" || occupant.status === "in_progress")) {
         await prisma.task.create({
           data: {
             type: "reassign_room",
@@ -829,18 +831,19 @@ export async function approveScenarioTask(taskId: string, note: string) {
   if (task.type === "reassign_provider") {
     const toId = typeof payload.to_provider_id === "string" ? payload.to_provider_id : "";
     const provider = toId ? await prisma.provider.findUnique({ where: { id: toId } }) : null;
-    if (!provider || provider.status !== "available") {
-      throw new ScenarioError(409, { error: "provider_unavailable", message: "That provider is not available." });
+    const patient = await prisma.patient.findUnique({ where: { id: patientId }, select: { locationId: true } });
+    if (!provider || provider.status !== "available" || provider.locationId !== patient?.locationId) {
+      throw new ScenarioError(409, { error: "provider_unavailable", message: "That provider is not available at the patient’s clinic." });
     }
     await prisma.patient.update({ where: { id: patientId }, data: { providerId: provider.id } });
   }
   if (task.type === "reassign_room") {
     const toId = typeof payload.to_room_id === "string" ? payload.to_room_id : "";
     const room = toId ? await prisma.room.findUnique({ where: { id: toId } }) : null;
-    if (!room || room.status !== "available") {
-      throw new ScenarioError(409, { error: "room_unavailable", message: "That room is not available." });
-    }
     const patient = await prisma.patient.findUnique({ where: { id: patientId }, include: { room: true } });
+    if (!room || room.status !== "available" || room.locationId !== patient?.locationId) {
+      throw new ScenarioError(409, { error: "room_unavailable", message: "That room is not available at the patient’s clinic." });
+    }
     if (patient?.room?.status === "occupied") {
       await prisma.room.update({ where: { id: patient.room.id }, data: { status: "available" } });
     }

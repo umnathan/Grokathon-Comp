@@ -114,8 +114,12 @@ export async function seedClinic(): Promise<{
   await prisma.room.createMany({
     data: [
       { id: ROOM_SYN_1, name: "Room 1", status: "available" },
-      { id: ROOM_SYN_2, name: "Room 2", status: "available" },
-      { id: ROOM_SYN_3, name: "Room 3", status: "available" },
+      { id: ROOM_SYN_2, locationId: "east", name: "Room 2", status: "available" },
+      { id: ROOM_SYN_3, locationId: "west", name: "Room 3", status: "available" },
+      { id: "room_syn_east_1", locationId: "east", name: "Exam 1" },
+      { id: "room_syn_east_2", locationId: "east", name: "Exam 2" },
+      { id: "room_syn_west_1", locationId: "west", name: "Exam 1" },
+      { id: "room_syn_west_2", locationId: "west", name: "Exam 2" },
     ],
   });
 
@@ -133,6 +137,8 @@ export async function seedClinic(): Promise<{
         role: "physician",
         status: "available",
       },
+      { id: "prov_syn_east", locationId: "east", name: "Dr. Morgan (synthetic)", role: "physician" },
+      { id: "prov_syn_west", locationId: "west", name: "Dr. Brooks (synthetic)", role: "physician", status: "with_patient" },
     ],
   });
 
@@ -252,7 +258,7 @@ export async function seedClinic(): Promise<{
     data: {
       status: "called",
       roomId: ROOM_SYN_3,
-      providerId: PROV_SYN_PATEL,
+      providerId: "prov_syn_west",
       statusPageText: `Go to Room 3. ${DISCLAIMER}`,
     },
   });
@@ -266,7 +272,7 @@ export async function seedClinic(): Promise<{
 
 export async function clinicIsEmpty(): Promise<boolean> {
   const [rooms, patients] = await Promise.all([
-    prisma.room.count(),
+    prisma.room.count({ where: { id: { notIn: ["room_syn_east_1", "room_syn_east_2", "room_syn_west_1", "room_syn_west_2"] } } }),
     prisma.patient.count(),
   ]);
   return rooms === 0 && patients === 0;

@@ -2,6 +2,7 @@ import { Prisma, type RoomStatus } from "@prisma/client";
 
 import { isUniqueConstraintError, prisma } from "@/lib/db";
 import { appendEvent } from "@/lib/events";
+import { staffLocationOrCentral } from "@/lib/staff/location";
 import {
   ApiError,
   replayStaffHeader,
@@ -12,6 +13,7 @@ import {
 
 export type RoomJson = {
   id: string;
+  locationId: string;
   name: string;
   status: RoomStatus;
   downReason: string | null;
@@ -34,6 +36,7 @@ const STAFF_ROOM_PATCH: Record<RoomStatus, readonly RoomStatus[]> = {
 
 function serializeRoom(room: {
   id: string;
+  locationId: string;
   name: string;
   status: RoomStatus;
   downReason: string | null;
@@ -41,6 +44,7 @@ function serializeRoom(room: {
 }): RoomJson {
   return {
     id: room.id,
+    locationId: room.locationId,
     name: room.name,
     status: room.status,
     downReason: room.downReason,
@@ -61,21 +65,22 @@ export async function createRoom(options: {
   body: Record<string, unknown>;
 }): Promise<{ replayed: boolean; result: RoomJson }> {
   const name = requireString(options.body, "name", "name");
+  const location = staffLocationOrCentral(options.body.locationId);
   if (name.length > 80) {
     throw new ApiError(400, "invalid_body", "name must be 80 characters or fewer.");
   }
 
-  const key = staffIdempotencyKey(options.req, options.body, `room.created:${name}`);
+  const key = staffIdempotencyKey(options.req, options.body, `room.created:${location.id}:${name}`);
 
   return runStaffMutation(key, async () => {
     try {
       const room = await prisma.room.create({
-        data: { name, status: "available" },
+        data: { name, locationId: location.id, status: "available" },
       });
       return serializeRoom(room);
     } catch (error) {
       if (isUniqueConstraintError(error)) {
-        throw new ApiError(409, "room_name_taken", `A room named ${name} already exists.`);
+        throw new ApiError(409, "room_name_taken", `A room named ${name} already exists at ${location.name.en}.`);
       }
       throw error;
     }

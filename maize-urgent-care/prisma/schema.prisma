@@ -152,15 +152,20 @@ model RedFlagAcknowledgement {
 
 model Room {
   id         String     @id @default(cuid())
-  name       String     @unique
+  name       String
+  locationId String     @default("central")
   status     RoomStatus @default(available)
   downReason String?
   patients   Patient[]
   updatedAt  DateTime   @updatedAt
+
+  @@unique([locationId, name])
+  @@index([locationId, status])
 }
 
 model Provider {
   id             String         @id @default(cuid())
+  locationId     String         @default("central")
   name           String
   role           String
   status         ProviderStatus @default(available)
@@ -168,6 +173,8 @@ model Provider {
   expectedBackAt DateTime?
   patients       Patient[]
   updatedAt      DateTime       @updatedAt
+
+  @@index([locationId, status])
 }
 
 model Visit {

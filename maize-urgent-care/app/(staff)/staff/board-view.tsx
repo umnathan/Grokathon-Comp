@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { ESI_LABELS } from "@/lib/copy";
-import { MAIZE_LOCATIONS } from "@/lib/locations";
+import { useStaffLocation } from "./staff-location";
 import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardOrder";
 
 import { sendJson } from "./api-client";
@@ -23,7 +23,7 @@ const ESI_OPTIONS = [1, 2, 3, 4, 5] as const;
 
 type ActivityEvent = { id: string; type: string; actor: string; occurredAt: string };
 
-function ClinicOverview({ board, reloadToken }: { board: BoardResponse | null; reloadToken: number }) {
+function ClinicOverview({ board, reloadToken, locationScoped }: { board: BoardResponse | null; reloadToken: number; locationScoped: boolean }) {
   const [events, setEvents] = useState<ActivityEvent[] | null>(null);
   const [activityError, setActivityError] = useState(false);
 
@@ -66,7 +66,7 @@ function ClinicOverview({ board, reloadToken }: { board: BoardResponse | null; r
       </div>
       <div className="rounded-2xl bg-[#00274c] p-5 text-white">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-[#ffcb05]">Clinic activity</h2>
+          <h2 className="text-lg font-semibold text-[#ffcb05]">{locationScoped ? "Activity across all clinics" : "Clinic activity"}</h2>
           <Link href="/staff/audit" className="text-sm underline underline-offset-4">Full audit log</Link>
         </div>
         <p className="mt-1 text-xs text-white/80">Recorded actions, with their actual source. System actions may include local fallback.</p>
@@ -92,6 +92,7 @@ function ClinicOverview({ board, reloadToken }: { board: BoardResponse | null; r
 }
 
 export function StaffBoard() {
+  const { location } = useStaffLocation();
   const [board, setBoard] = useState<BoardResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [staffName, setStaffName] = useState("Front desk (synthetic)");
@@ -104,7 +105,6 @@ export function StaffBoard() {
   const [reloadToken, setReloadToken] = useState(0);
   const [refreshRequested, setRefreshRequested] = useState(false);
   const [search, setSearch] = useState("");
-  const [locationFilter, setLocationFilter] = useState("");
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
@@ -217,15 +217,17 @@ export function StaffBoard() {
     }
   }
 
-  const patients = board?.patients ?? [];
+  const scopedBoard = board && location
+    ? { ...board, patients: board.patients.filter((patient) => patient.locationId === location.id) }
+    : board;
+  const patients = scopedBoard?.patients ?? [];
   const query = search.trim().toLowerCase();
   const codeQuery = query.replace(/[\s-]/g, "");
-  const filtersActive = Boolean(query || locationFilter);
+  const filtersActive = Boolean(query);
   const visiblePatients = patients.filter((patient) => {
-    const matchesLocation = !locationFilter || patient.locationName === locationFilter;
     const matchesSearch = !query || patient.name.toLowerCase().includes(query) ||
       Boolean(codeQuery && patient.checkInCode.toLowerCase().replace(/[\s-]/g, "").includes(codeQuery));
-    return matchesLocation && matchesSearch;
+    return matchesSearch;
   });
   const groups = groupPatients(visiblePatients);
   const hiddenFlagCount = patients.filter((patient) => patient.queueGroup === "unacknowledged_red_flag").length -
@@ -233,7 +235,6 @@ export function StaffBoard() {
 
   function clearFilters() {
     setSearch("");
-    setLocationFilter("");
   }
 
   return (
@@ -241,6 +242,7 @@ export function StaffBoard() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Clinic Command Center</h1>
+          <p className="mt-1 font-semibold">{location?.name.en ?? "All clinics"}</p>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#00274c]/80">
             Pinned red flags first, then acknowledged flags, then everyone else.
             Inside each group: ESI 1 through 5, then earliest arrival. This refreshes
@@ -267,7 +269,7 @@ export function StaffBoard() {
         </div>
       </div>
 
-      <ClinicOverview board={board} reloadToken={reloadToken} />
+      <ClinicOverview board={scopedBoard} reloadToken={reloadToken} locationScoped={Boolean(location)} />
 
       <label className="mt-6 block max-w-sm text-sm font-medium">
         Your name
@@ -286,13 +288,13 @@ export function StaffBoard() {
         <button
           type="button"
           className={blueButton}
-          disabled={pending === "call-next"}
-          onClick={() => void runAction("call-next", "/api/rooms/call-next", {})}
+          disabled={!location || pending !== null}
+          onClick={() => location && void runAction("call-next", "/api/rooms/call-next", { locationId: location.id })}
         >
-          {pending === "call-next" ? "Calling…" : "Call next"}
+          {pending === "call-next" ? "Calling…" : location ? `Call next at ${location.name.en}` : "Call next"}
         </button>
         <p className="text-sm text-[#00274c]/70">
-          Lowest ESI, then earliest arrival. An unacknowledged red flag that ranks first blocks the call.
+          {location ? "Lowest ESI, then earliest arrival at this clinic. A higher-priority unacknowledged red flag blocks the call." : "Choose a clinic in the workspace selector to call a patient."}
         </p>
       </div>
       {actionError?.key === "call-next" ? (
@@ -309,7 +311,7 @@ export function StaffBoard() {
 
       <section className="mt-8 rounded-2xl border border-[#00274c]/15 bg-white p-4 sm:p-5" aria-labelledby="board-filter-heading">
         <h2 id="board-filter-heading" className="text-base font-semibold">Find a visit</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-end">
+        <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <label className="grid gap-1 text-sm font-medium">
             Patient name or check-in code
             <input
@@ -320,25 +322,18 @@ export function StaffBoard() {
               autoComplete="off"
             />
           </label>
-          <label className="grid gap-1 text-sm font-medium">
-            Clinic
-            <select className={fieldClass} value={locationFilter} onChange={(event) => setLocationFilter(event.target.value)}>
-              <option value="">All clinics</option>
-              {MAIZE_LOCATIONS.map((location) => <option key={location.id}>{location.name.en}</option>)}
-            </select>
-          </label>
           <button type="button" className={outlineButton} disabled={!filtersActive} onClick={clearFilters}>
-            Clear filters
+            Clear search
           </button>
         </div>
         <p className="mt-3 text-sm text-[#00274c]/75" role="status">
           {board ? `Showing ${visiblePatients.length} of ${patients.length} visits.` : ""}
           {hiddenFlagCount > 0 ? ` ${hiddenFlagCount} ${hiddenFlagCount === 1 ? "visit with an unacknowledged red flag is" : "visits with unacknowledged red flags are"} outside these filters.` : ""}
         </p>
-        {filtersActive ? <p className="mt-1 text-xs text-[#00274c]/70">Filters only change this list. Call next uses the full board.</p> : null}
+        {filtersActive ? <p className="mt-1 text-xs text-[#00274c]/70">Call next uses the full queue for the selected clinic.</p> : null}
       </section>
 
-      {board && board.patients.length === 0 ? (
+      {board && patients.length === 0 ? (
         <p className="mt-8 rounded-2xl border border-[#00274c]/15 bg-white p-6 text-sm">
           No one is in the clinic right now.
         </p>

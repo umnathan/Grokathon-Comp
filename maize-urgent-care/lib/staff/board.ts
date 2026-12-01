@@ -47,6 +47,7 @@ export function toBoardPatient(
   const redFlags = rank.redFlags;
   return {
     queuePosition,
+    locationId: row.locationId,
     locationName: findMaizeLocation(row.locationId)?.name.en,
     queueGroup: queueGroup(rank),
     id: row.id,
@@ -92,10 +93,15 @@ export async function loadBoard(): Promise<BoardResponse> {
     compareBoardRank(toRankInput(a), toRankInput(b)),
   );
 
+  const positions = new Map<string, number>();
   return {
     generatedAt: new Date().toISOString(),
     disclaimer: DISCLAIMER,
-    patients: ordered.map((row, index) => toBoardPatient(row, index + 1)),
+    patients: ordered.map((row) => {
+      const position = (positions.get(row.locationId) ?? 0) + 1;
+      positions.set(row.locationId, position);
+      return toBoardPatient(row, position);
+    }),
   };
 }
 
