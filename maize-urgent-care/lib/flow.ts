@@ -57,6 +57,7 @@ export type PlannedCall = {
   name: string;
   esi: number;
   waitedMin: number;
+  estimateMin: number | null;
   etaMin: number;
   doctorId: string;
   doctorName: string;
@@ -128,6 +129,7 @@ function schedule(order: WaitingPatient[], doctorsIn: Doctor[], roomsIn: Room[],
       name: patient.name,
       esi: patient.esi,
       waitedMin: patient.waitedMin,
+      estimateMin: patient.estimateMin,
       etaMin: Math.round(best!.start),
       doctorId: best!.doctor.id,
       doctorName: best!.doctor.name,
@@ -260,6 +262,13 @@ function averages(calls: PlannedCall[]) {
 
 /* ------------------------------------------------------- Explanation */
 
+function minutes(value: number) {
+  if (value < 60) return `${Math.max(0, Math.round(value))} min`;
+  const h = Math.floor(value / 60);
+  const m = Math.round(value % 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
 function explain(
   next: PlannedCall,
   result: ReturnType<typeof optimize>,
@@ -276,7 +285,10 @@ function explain(
       : `Searched ${stats.plansEvaluated.toLocaleString()} call orders (4 starting plans, improved one move at a time) for ${stats.flexiblePatients} ESI 3–5 patients.`);
   }
   if (!s.hardPriority) {
-    reasons.push(`Priority ${s.total} = urgency ${s.urgency} (ESI ${next.esi}) + ${s.waited} for ${next.waitedMin + next.etaMin} min waited${s.overdue ? ` + ${s.overdue} because the quoted estimate has passed` : ""}.`);
+    const quoted = next.estimateMin;
+    reasons.push(quoted != null && next.waitedMin > quoted
+      ? `Has waited ${minutes(next.waitedMin)}, past the ${quoted} min we quoted, so it moves up.`
+      : `ESI ${next.esi}, waiting ${minutes(next.waitedMin)}${quoted != null ? ` (quoted ${quoted} min)` : ""}; calling now keeps the whole line shortest.`);
   }
   reasons.push(next.doctorMatches
     ? `${next.doctorName} matches this patient's care focus${next.etaMin > 0 ? ` and is free in about ${next.etaMin} min` : " and is free now"}.`
@@ -293,12 +305,12 @@ function explain(
     const swapped = [order[1], order[0], ...order.slice(2)];
     const delta = result.costOf(swapped) - result.cost;
     const other = order[1];
-    const minutes = Math.round(delta / (WAIT_WEIGHT[3]));
+    const extra = Math.max(1, Math.round(delta / WAIT_WEIGHT[3]));
     runnerUp = {
       name: other.name,
       score: scorePatient(other).total,
       why: delta > 0.5
-        ? `calling ${other.name.split(" ")[0]} first instead adds about ${Math.max(1, minutes)} weighted min of waiting across the clinic`
+        ? `calling ${other.name.split(" ")[0]} first instead would add about ${extra} min of total waiting across the clinic`
         : "calling them first is about equal; the tie goes to the longer wait",
     };
   } else if (result.locked.length > 1 || (result.locked.length === 1 && order.length)) {
