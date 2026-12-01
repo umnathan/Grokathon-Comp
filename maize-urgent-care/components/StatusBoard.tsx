@@ -24,7 +24,6 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
   const [offline,setOffline]=useState(false);
   const [refresh,setRefresh]=useState(0);
   const [roomNotice,setRoomNotice]=useState(true);
-  const [largeText,setLargeText]=useState(false);
   const [waitHistory,setWaitHistory]=useState<{minutes:number;at:number}[]>([]);
   const [copyState,setCopyState]=useState<"idle"|"copied"|"failed">("idle");
   const t=translations[language],labels=language==="es"?spanish:english;
@@ -46,7 +45,6 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
   },[patientId,refresh]);
   useEffect(()=>{if(status?.waitEstimateMin!=null&&status.queuePosition!=null){const minutes=status.waitEstimateMin;setWaitHistory(old=>old.at(-1)?.minutes===minutes?old:[...old.slice(-5),{minutes,at:Date.now()}]);}},[status?.waitEstimateMin,status?.queuePosition]);
   useEffect(()=>{setRoomNotice(true);},[status?.roomName,status?.status]);
-  useEffect(()=>{try{if(localStorage.getItem("maize-large-text")==="yes")setLargeText(true);}catch{}},[]);
   function chooseLanguage(value:"en"|"es"){
     setLanguage(value);try{localStorage.setItem("maize-language",value);}catch{}
   }
@@ -62,10 +60,9 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
     const link=document.createElement("a");link.href=url;link.download="maize-after-visit-summary.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   const action="cursor-pointer rounded-xl border border-[#00274C]/20 px-4 py-2.5 text-sm font-semibold transition active:scale-95 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none";
-  return <main lang={language} className={"mx-auto min-h-screen w-full max-w-6xl px-5 py-8 text-[#00274C] sm:px-8 lg:px-10 lg:py-12 "+(largeText?"[&_.text-xs]:text-sm [&_.text-sm]:text-base [&_.text-base]:text-lg":"")}>
+  return <main lang={language} className="mx-auto min-h-screen w-full max-w-6xl px-5 py-8 text-[#00274C] sm:px-8 lg:px-10 lg:py-12">
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
       <Link href="/" className="text-sm font-semibold tracking-wider">MAIZE · {t.home}</Link>
-      <button type="button" aria-pressed={largeText} onClick={()=>{setLargeText(!largeText);try{localStorage.setItem("maize-large-text",largeText?"no":"yes");}catch{}}} className={action}>{language==="es"?"Texto grande":"Larger text"}</button>
       <div className="flex gap-1 rounded-full bg-white p-1 border border-[#00274C]/15" aria-label="Language / Idioma">
         {(["en","es"] as const).map(value=><button key={value} type="button" aria-pressed={language===value} onClick={()=>chooseLanguage(value)} className={"cursor-pointer rounded-full px-3 py-1.5 text-sm font-semibold "+(language===value?"bg-[#00274C] text-white":"hover:bg-slate-100")}>{value==="en"?"English":"Español"}</button>)}
       </div>
