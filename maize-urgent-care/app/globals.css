@@ -10,3 +10,47 @@ body {
   background: #f6f4ef;
   color: var(--blue);
 }
+
+/* Scoped patient theme. Staff pages retain their existing light palette. */
+@media screen {
+  .patient-theme[data-theme="dark"] {
+    color-scheme: dark;
+    background: #101b2b;
+    color: #e8eef8;
+  }
+  .patient-theme[data-theme="dark"] :is(main, [class*="text-[#00274C]"], [class*="text-[#00274c]"]) {
+    color: #e8eef8;
+  }
+  .patient-theme[data-theme="dark"] :is([class*="text-[#00274C]/"], [class*="text-[#00274c]/"]) {
+    color: #b6c6db;
+  }
+  .patient-theme[data-theme="dark"] :is(.bg-white, .bg-slate-100, .bg-slate-200) {
+    background-color: #1c2b40;
+  }
+  .patient-theme[data-theme="dark"] :is([class*="border-[#00274C]"], [class*="border-[#00274c]"], .border-slate-200) {
+    border-color: #455975;
+  }
+  .patient-theme[data-theme="dark"] :is(input:not([type="range"]), textarea, select) {
+    background-color: #172436;
+    color: #f0f4fa;
+    border-color: #455975;
+  }
+  .patient-theme[data-theme="dark"] ::placeholder {color: #a3b4ca;}
+  .patient-theme[data-theme="dark"] :is(.bg-amber-50, .bg-emerald-50) {
+    background-color: #283a3a;
+    color: #f5e7aa;
+  }
+  .patient-theme[data-theme="dark"] :is(.text-emerald-700,.text-emerald-800) {color: #8de4b5;}
+  .patient-theme[data-theme="dark"] :is(.text-red-800,.text-amber-900,[class*="text-[#8C2F00]"]) {color: #ffbf99;}
+  .patient-theme[data-theme="dark"] :is(.bg-slate-200, [class*="bg-[#00274C]/10"]) {background-color: #40536e;}
+  .patient-theme[data-theme="dark"] [class*="bg-[#FFCB05]"]:not([class*="bg-[#FFCB05]/"]) {color: #00274c;}
+  .patient-theme[data-theme="dark"] [class*="bg-[#FFCB05]"]:not([class*="bg-[#FFCB05]/"]) :is(p,h2,span) {color: #00274c;}
+  .patient-theme[data-theme="dark"] [class*="bg-[#00274C]"]:not([class*="bg-[#00274C]/"]) {background-color: #00274c;}
+  .patient-theme[data-theme="dark"] [class*="text-[#FFCB05]"] {color: #ffcb05;}
+  .patient-theme[data-theme="dark"] :is(button,a):hover {filter: brightness(1.13);}
+  .patient-theme[data-theme="dark"] :focus-visible {outline-color: #ffcb05;}
+  .patient-theme[data-theme="dark"] [class*="from-slate-100"][class*="to-white"] {background: #28384d;}
+}
+@media print {
+  .patient-theme {background: white !important;color:#00274c !important;color-scheme:light;}
+}
