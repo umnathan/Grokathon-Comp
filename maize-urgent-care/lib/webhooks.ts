@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 export type WebhookEnv =
   | "GROKBOT_TRIAGE_WEBHOOK_URL"
@@ -10,6 +10,18 @@ export type WebhookPostResult =
   | { delivered: true; status: number };
 
 const SHARED_SIGNING_SECRET = "GROKBOT_WEBHOOK_SIGNING_SECRET";
+
+/** Inbound `t` must be within this many seconds of the server clock. */
+export const WEBHOOK_SIGNATURE_MAX_AGE_SECONDS = 5 * 60;
+
+export class WebhookSignatureError extends Error {
+  readonly status = 401;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "WebhookSignatureError";
+  }
+}
 
 /**
  * Per-workflow secret first (`GROKBOT_*_WEBHOOK_SECRET`, derived by replacing
@@ -24,6 +36,74 @@ export function resolveWebhookSecret(
   if (specific) return specific;
   const shared = source[SHARED_SIGNING_SECRET]?.trim();
   return shared || undefined;
+}
+
+/**
+ * Verify `x-grokbot-signature` when the header is present.
+ * The per-workflow secret wins over the shared secret, same as outbound signing.
+ * A missing header is left to bearer auth. A present header must parse as
+ * `t=<unix>,v1=<hex>`, match the HMAC of `${t}.${rawBody}`, and have `t`
+ * within 5 minutes of now.
+ */
+export function assertInboundSignature(options: {
+  rawBody: string;
+  header: string | null;
+  env: WebhookEnv;
+  nowSeconds?: number;
+}): void {
+  const header = options.header?.trim();
+  if (!header) return;
+
+  const secret = resolveWebhookSecret(options.env);
+  if (!secret) {
+    throw new WebhookSignatureError("Signed callback could not be verified.");
+  }
+
+  const match = /^t=(\d+),v1=([0-9a-f]+)$/i.exec(header);
+  if (!match) {
+    throw new WebhookSignatureError("x-grokbot-signature is malformed.");
+  }
+
+  const timestamp = Number(match[1]);
+  const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  if (
+    !Number.isFinite(timestamp) ||
+    Math.abs(now - timestamp) > WEBHOOK_SIGNATURE_MAX_AGE_SECONDS
+  ) {
+    throw new WebhookSignatureError(
+      "x-grokbot-signature timestamp is outside the 5-minute window.",
+    );
+  }
+
+  const expected = webhookSignature(options.rawBody, secret, timestamp);
+  const expectedV1 = expected.slice(expected.indexOf("v1=") + 3);
+  const given = Buffer.from(match[2].toLowerCase());
+  const actual = Buffer.from(expectedV1);
+  if (given.length !== actual.length || !timingSafeEqual(given, actual)) {
+    throw new WebhookSignatureError("x-grokbot-signature does not match.");
+  }
+}
+
+export async function readSignedJson(
+  req: Request,
+  env: WebhookEnv,
+): Promise<Record<string, unknown>> {
+  const rawBody = await req.text();
+  assertInboundSignature({
+    rawBody,
+    header: req.headers.get("x-grokbot-signature"),
+    env,
+  });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    throw new SyntaxError("Expected JSON.");
+  }
+  if (parsed == null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new SyntaxError("Expected JSON.");
+  }
+  return parsed as Record<string, unknown>;
 }
 
 /**

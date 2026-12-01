@@ -1,7 +1,10 @@
 import { createHmac } from "node:crypto";
 
 import {
+  assertInboundSignature,
   resolveWebhookSecret,
+  WEBHOOK_SIGNATURE_MAX_AGE_SECONDS,
+  WebhookSignatureError,
   webhookSignature,
   type WebhookEnv,
 } from "../lib/webhooks";
@@ -66,6 +69,40 @@ const derived: WebhookEnv = "GROKBOT_TRIAGE_WEBHOOK_URL";
 assert(
   derived.replace(/_URL$/, "_SECRET") === "GROKBOT_TRIAGE_WEBHOOK_SECRET",
   "secret env name should be derived from the URL env name",
+);
+
+process.env.GROKBOT_TRIAGE_WEBHOOK_SECRET = secret;
+delete process.env.GROKBOT_WEBHOOK_SIGNING_SECRET;
+assertInboundSignature({
+  rawBody,
+  header,
+  env: "GROKBOT_TRIAGE_WEBHOOK_URL",
+  nowSeconds: unixSeconds,
+});
+assertInboundSignature({
+  rawBody,
+  header: null,
+  env: "GROKBOT_TRIAGE_WEBHOOK_URL",
+  nowSeconds: unixSeconds,
+});
+
+let stale = false;
+try {
+  assertInboundSignature({
+    rawBody,
+    header,
+    env: "GROKBOT_TRIAGE_WEBHOOK_URL",
+    nowSeconds: unixSeconds + WEBHOOK_SIGNATURE_MAX_AGE_SECONDS + 1,
+  });
+} catch (error) {
+  stale = error instanceof WebhookSignatureError;
+}
+assert(stale, "a timestamp older than 5 minutes should be rejected");
+
+process.env.GROKBOT_WEBHOOK_SIGNING_SECRET = "shared-should-lose";
+assert(
+  resolveWebhookSecret("GROKBOT_TRIAGE_WEBHOOK_URL") === secret,
+  "inbound verification should keep the per-workflow secret",
 );
 
 console.log("webhook signature ok", header);

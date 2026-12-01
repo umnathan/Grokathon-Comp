@@ -7,6 +7,7 @@ import {
   type DischargeTaskInput,
 } from "@/lib/discharge";
 import { idempotencyKeysDisagree, keyFromRequest } from "@/lib/idempotency";
+import { readSignedJson, WebhookSignatureError } from "@/lib/webhooks";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +20,11 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   const { id } = await context.params;
   let body: Record<string, unknown>;
   try {
-    body = (await req.json()) as Record<string, unknown>;
-  } catch {
+    body = await readSignedJson(req, "GROKBOT_DISCHARGE_WEBHOOK_URL");
+  } catch (error) {
+    if (error instanceof WebhookSignatureError) {
+      return Response.json({ error: error.message }, { status: error.status });
+    }
     return Response.json({ error: "Expected JSON." }, { status: 400 });
   }
 
