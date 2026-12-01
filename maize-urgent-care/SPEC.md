@@ -24,6 +24,10 @@ Env var names, and no others:
 | `GROKBOT_TRIAGE_WEBHOOK_URL` | Workflow 1. Grok Comp Bot 1 |
 | `GROKBOT_DISCHARGE_WEBHOOK_URL` | Workflow 2. Grok Comp Bot 2 |
 | `GROKBOT_SCENARIO_WEBHOOK_URL` | Scenario buttons, when set. Grok Comp Bot 2. When unset, `lib/scenario.ts` runs instead |
+| `GROKBOT_TRIAGE_WEBHOOK_SECRET` | Signing secret for Workflow 1. Wins over the shared secret |
+| `GROKBOT_DISCHARGE_WEBHOOK_SECRET` | Signing secret for Workflow 2. Wins over the shared secret |
+| `GROKBOT_SCENARIO_WEBHOOK_SECRET` | Signing secret for scenario webhooks. Wins over the shared secret |
+| `GROKBOT_WEBHOOK_SIGNING_SECRET` | Shared signing secret used when that workflow's secret is unset |
 | `GROKBOT_API_TOKEN` | Bearer token on every bot callback |
 
 There is no `GROKBOT_SCHEDULE_WEBHOOK_URL`. Workflow 2 is the discharge URL only.
@@ -47,7 +51,9 @@ Authorization: Bearer <GROKBOT_API_TOKEN>
 x-grokbot: discharge
 ```
 
-`Authorization` is required on callbacks into the app when `GROKBOT_API_TOKEN` is set. Outbound webhooks (app → Grok) send `Idempotency-Key` and do not send the bearer token. `x-grokbot` is `triage`, `discharge`, or `scenario`. A missing or wrong bearer token on a callback returns `401`. When `GROKBOT_API_TOKEN` is unset, the app accepts no remote callbacks and uses `lib/` only.
+`Authorization` is required on callbacks into the app when `GROKBOT_API_TOKEN` is set. Outbound webhooks (app → Grok) send `Idempotency-Key` and do not send the bearer token. `x-grokbot` is `triage`, `discharge`, or `scenario` on callbacks into the app. A missing or wrong bearer token on a callback returns `401`. When `GROKBOT_API_TOKEN` is unset, the app accepts no remote callbacks and uses `lib/` only.
+
+When a signing secret is set, the app serializes the outbound JSON once and sends header `x-grokbot-signature` with value `t=<unix seconds>,v1=<hex>`. The hex is HMAC-SHA256 of the string `t`, a dot, and the raw body, keyed with the secret. The body on the wire is those exact bytes. The per-workflow secret (`GROKBOT_TRIAGE_WEBHOOK_SECRET`, `GROKBOT_DISCHARGE_WEBHOOK_SECRET`, or `GROKBOT_SCENARIO_WEBHOOK_SECRET`) wins. If that one is unset, `GROKBOT_WEBHOOK_SIGNING_SECRET` is used. With no secret set, the POST is unsigned, the same as before. A non-2xx response or a thrown fetch is not a delivery: the caller runs the matching `lib/` fallback so a patient is not left in `triaging`.
 
 The header value is stored as `IdempotencyRecord.key`. The same value is copied onto `Event.idempotencyKey` when that request writes an event. A second request with a stored key writes nothing and returns the stored status and body with `replayed: true`. The header is authoritative; if the body `idempotency_key` disagrees, return `400`.
 
