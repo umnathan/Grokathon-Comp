@@ -27,6 +27,11 @@ const links = [
     label: "Pulse",
     match: (path: string) => path.startsWith("/staff/pulse"),
   },
+  {
+    href: "/staff/audit",
+    label: "Audit",
+    match: (path: string) => path.startsWith("/staff/audit"),
+  },
 ];
 
 export function StaffNav() {

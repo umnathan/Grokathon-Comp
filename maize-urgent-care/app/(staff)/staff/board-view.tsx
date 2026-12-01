@@ -28,6 +28,7 @@ export function StaffBoard() {
     null,
   );
   const [reloadToken, setReloadToken] = useState(0);
+  const [leftReason, setLeftReason] = useState("walked_out");
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
@@ -115,6 +116,22 @@ export function StaffBoard() {
     }
   }
 
+  async function runAction(key: string, path: string, body?: unknown) {
+    setPending(key);
+    setActionError(null);
+    try {
+      await sendJson(path, "POST", body ?? {});
+      reload();
+    } catch (error) {
+      setActionError({
+        key,
+        message: error instanceof Error ? error.message : "That did not work.",
+      });
+    } finally {
+      setPending(null);
+    }
+  }
+
   const groups = groupPatients(board?.patients ?? []);
 
   return (
@@ -145,6 +162,22 @@ export function StaffBoard() {
       <p className="mt-1 text-xs text-[#00274c]/70">
         Saved on each red-flag acknowledgement.
       </p>
+
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className={blueButton}
+          disabled={pending === "call-next"}
+          onClick={() => void runAction("call-next", "/api/rooms/call-next")}
+        >
+          {pending === "call-next" ? "Calling…" : "Call next"}
+        </button>
+        {actionError?.key === "call-next" ? (
+          <p className="text-sm" role="alert">
+            {actionError.message}
+          </p>
+        ) : null}
+      </div>
 
       {loadError ? (
         <p className="mt-4 rounded-xl border border-[#00274c]/20 bg-white px-4 py-3 text-sm" role="alert">
@@ -178,6 +211,17 @@ export function StaffBoard() {
                   actionError={actionError}
                   onAcknowledge={(flag) => void acknowledge(patient, flag)}
                   onSaveEsi={() => void saveEsi(patient)}
+                  leftReason={leftReason}
+                  onLeftReason={setLeftReason}
+                  onStart={() => void runAction(`start:${patient.id}`, `/api/staff/patients/${patient.id}/start`)}
+                  onComplete={() =>
+                    void runAction(`complete:${patient.id}`, `/api/staff/patients/${patient.id}/complete`)
+                  }
+                  onLeft={() =>
+                    void runAction(`left:${patient.id}`, `/api/staff/patients/${patient.id}/left`, {
+                      leftReason,
+                    })
+                  }
                 />
               ))}
             </div>
@@ -210,6 +254,11 @@ function PatientCard({
   actionError,
   onAcknowledge,
   onSaveEsi,
+  leftReason,
+  onLeftReason,
+  onStart,
+  onComplete,
+  onLeft,
 }: {
   patient: BoardPatient;
   pinned: boolean;
@@ -219,6 +268,11 @@ function PatientCard({
   actionError: { key: string; message: string } | null;
   onAcknowledge: (flag: string) => void;
   onSaveEsi: () => void;
+  leftReason: string;
+  onLeftReason: (value: string) => void;
+  onStart: () => void;
+  onComplete: () => void;
+  onLeft: () => void;
 }) {
   const esiKey = `esi:${patient.id}`;
   const cardPending = pending != null && pending.includes(patient.id);
@@ -330,6 +384,42 @@ function PatientCard({
         </p>
       </form>
       {actionError?.key === esiKey ? (
+        <p className="mt-2 text-sm" role="alert">
+          {actionError.message}
+        </p>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {patient.status === "called" ? (
+          <button type="button" className={blueButton} disabled={cardPending} onClick={onStart}>
+            {pending === `start:${patient.id}` ? "Starting…" : "Start visit"}
+          </button>
+        ) : null}
+        {patient.status === "in_progress" ? (
+          <button type="button" className={blueButton} disabled={cardPending} onClick={onComplete}>
+            {pending === `complete:${patient.id}` ? "Completing…" : "Complete visit"}
+          </button>
+        ) : null}
+        <label className="text-sm">
+          Mark left
+          <select
+            className={`${fieldClass} ml-2`}
+            value={leftReason}
+            onChange={(event) => onLeftReason(event.target.value)}
+          >
+            <option value="walked_out">walked out</option>
+            <option value="no_show">no show</option>
+            <option value="cancelled">cancelled</option>
+            <option value="other">other</option>
+          </select>
+        </label>
+        <button type="button" className={ackButton} disabled={cardPending} onClick={onLeft}>
+          {pending === `left:${patient.id}` ? "Updating…" : "Mark left"}
+        </button>
+      </div>
+      {actionError?.key === `start:${patient.id}` ||
+      actionError?.key === `complete:${patient.id}` ||
+      actionError?.key === `left:${patient.id}` ? (
         <p className="mt-2 text-sm" role="alert">
           {actionError.message}
         </p>

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import type { StaffEventJson, StaffPatientResponse } from "@/lib/staff/boardOrder";
 
+import { sendJson } from "./api-client";
 import { asRecord, formatWhen, statusLabel } from "./format";
 
 export function VisitDetail({ patientId }: { patientId: string }) {
@@ -133,6 +134,8 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         )}
       </section>
 
+      <VisitActions patientId={patient.id} visitId={patient.visitId} status={patient.status} />
+
       <section className="mt-6 rounded-2xl border border-[#00274c]/15 bg-white p-5">
         <h2 className="text-lg font-semibold">Event log</h2>
         {detail.events.length === 0 ? (
@@ -152,6 +155,171 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         )}
       </section>
     </div>
+  );
+}
+
+type VisitTask = { id: string; status: string; title: string; type: string };
+type VisitPayload = {
+  id: string;
+  avsDraft: string | null;
+  avsFinal: string | null;
+  avsApprovedAt: string | null;
+  patient: { tasks: VisitTask[] };
+};
+
+function VisitActions({
+  patientId,
+  visitId,
+  status,
+}: {
+  patientId: string;
+  visitId: string | null;
+  status: string;
+}) {
+  const [visit, setVisit] = useState<VisitPayload | null>(null);
+  const [draft, setDraft] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (!visitId) return;
+    let ignore = false;
+    async function load() {
+      const response = await fetch(`/api/visits/${visitId}`, { cache: "no-store" });
+      if (!response.ok || ignore) return;
+      const next = (await response.json()) as VisitPayload;
+      if (!ignore) {
+        setVisit(next);
+        setDraft(next.avsDraft ?? "");
+      }
+    }
+    void load();
+    const timer = setInterval(() => void load(), 3000);
+    return () => {
+      ignore = true;
+      clearInterval(timer);
+    };
+  }, [visitId]);
+
+  async function run(path: string, method: "POST" | "PATCH", body: unknown) {
+    setPending(true);
+    setNotice(null);
+    try {
+      await sendJson(path, method, body);
+      setNotice("Saved.");
+      if (visitId) {
+        const response = await fetch(`/api/visits/${visitId}`, { cache: "no-store" });
+        if (response.ok) {
+          const next = (await response.json()) as VisitPayload;
+          setVisit(next);
+          setDraft(next.avsDraft ?? "");
+        }
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "That did not work.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const pendingTasks = visit?.patient.tasks.filter((task) => task.status === "pending") ?? [];
+
+  return (
+    <section className="mt-6 rounded-2xl border border-[#00274c]/15 bg-white p-5">
+      <h2 className="text-lg font-semibold">Visit actions</h2>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {status === "called" ? (
+          <button
+            type="button"
+            className="rounded-full bg-[#00274c] px-4 py-2 text-sm font-semibold text-[#ffcb05] disabled:opacity-60"
+            disabled={pending}
+            onClick={() => void run(`/api/staff/patients/${patientId}/start`, "POST", {})}
+          >
+            Start visit
+          </button>
+        ) : null}
+        {status === "in_progress" ? (
+          <button
+            type="button"
+            className="rounded-full bg-[#00274c] px-4 py-2 text-sm font-semibold text-[#ffcb05] disabled:opacity-60"
+            disabled={pending}
+            onClick={() => void run(`/api/staff/patients/${patientId}/complete`, "POST", {})}
+          >
+            Complete visit
+          </button>
+        ) : null}
+      </div>
+      {visitId ? (
+        <div className="mt-4">
+          <h3 className="text-sm font-semibold">After-visit summary</h3>
+          <textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={4}
+            disabled={Boolean(visit?.avsApprovedAt) || pending}
+            className="mt-2 w-full rounded-lg border border-[#00274c]/20 px-3 py-2 text-sm"
+          />
+          {!visit?.avsApprovedAt && visit?.avsDraft ? (
+            <button
+              type="button"
+              className="mt-2 rounded-full border border-[#00274c] px-3 py-1 text-sm font-semibold"
+              disabled={pending}
+              onClick={() => void run(`/api/visits/${visitId}`, "PATCH", { avs_draft: draft })}
+            >
+              Save edit
+            </button>
+          ) : null}
+          {visit?.avsFinal ? <p className="mt-3 text-sm">Published: {visit.avsFinal}</p> : null}
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-[#00274c]/75">No visit record yet.</p>
+      )}
+      <ul className="mt-4 space-y-2 text-sm">
+        {pendingTasks.length === 0 ? (
+          <li className="text-[#00274c]/75">No tasks waiting for approval.</li>
+        ) : (
+          pendingTasks.map((task) => (
+            <li key={task.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {task.title}
+                <span className="text-[#00274c]/60"> · {task.type}</span>
+              </span>
+              <span className="flex gap-2">
+                <button
+                  type="button"
+                  className="rounded-full bg-[#ffcb05] px-3 py-1 font-semibold"
+                  disabled={pending}
+                  onClick={() =>
+                    void run(`/api/tasks/${task.id}/approve`, "POST", {
+                      note: "Approved by front desk (synthetic).",
+                    })
+                  }
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  className="rounded-full border border-[#00274c] px-3 py-1"
+                  disabled={pending}
+                  onClick={() =>
+                    void run(`/api/tasks/${task.id}/reject`, "POST", {
+                      note: "Rejected by front desk (synthetic).",
+                    })
+                  }
+                >
+                  Reject
+                </button>
+              </span>
+            </li>
+          ))
+        )}
+      </ul>
+      {notice ? (
+        <p className="mt-3 text-sm" role="status">
+          {notice}
+        </p>
+      ) : null}
+    </section>
   );
 }
 
