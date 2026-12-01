@@ -145,7 +145,7 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : "";
 }
 
-/** One plain-English line per event, e.g. "Grok triaged Alex Rivera → ESI 2". */
+/** One plain-English line per event, e.g. "Grok triaged Grokky Balboa → ESI 2". */
 export function describeEvent(event: FeedEvent): { icon: string; text: string } {
   const p = (event.payload && typeof event.payload === "object" ? event.payload : {}) as Record<string, unknown>;
   const who = event.patientName ?? "a patient";

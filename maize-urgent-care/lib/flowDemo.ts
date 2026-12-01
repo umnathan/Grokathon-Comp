@@ -3,16 +3,16 @@ import { prisma } from "@/lib/db";
 
 /** Synthetic waiting patients at Maize East, so the flow optimizer has a real queue to reorder. */
 const POOL = [
-  { name: "Chris Park", reason: "Ankle swollen after a fall", area: "right-ankle", esi: 4, waited: 58, estimate: 30, focus: "injury" },
-  { name: "Dana Ross", reason: "Fever and body aches", area: "general", esi: 3, waited: 6, estimate: 25, focus: "general" },
-  { name: "Eli Turner", reason: "Toddler with ear pain", area: "head", esi: 4, waited: 22, estimate: 30, focus: "pediatric" },
-  { name: "Fatima Noor", reason: "Cut finger, bleeding stopped", area: "left-hand", esi: 5, waited: 71, estimate: 40, focus: "injury" },
-  { name: "Gabe Silva", reason: "Abdominal pain since lunch", area: "upper-abdomen", esi: 3, waited: 14, estimate: 25, focus: "general" },
-  { name: "Hana Ito", reason: "Child with a rash and fever", area: "chest", esi: 3, waited: 31, estimate: 25, focus: "pediatric" },
-  { name: "Ivan Petrov", reason: "Wrist pain after biking", area: "left-wrist", esi: 4, waited: 9, estimate: 30, focus: "injury" },
-  { name: "Jade Moore", reason: "Sinus pressure for a week", area: "face", esi: 5, waited: 47, estimate: 40, focus: "general" },
-  { name: "Kofi Mensah", reason: "Back strain lifting a couch", area: "lower-back", esi: 4, waited: 36, estimate: 30, focus: "injury" },
-  { name: "Lucia Gomez", reason: "Infant with a cough", area: "chest", esi: 3, waited: 3, estimate: 25, focus: "pediatric" },
+  { name: "Rex Groksworth", reason: "Ankle swollen after a fall", area: "right-ankle", esi: 4, waited: 58, estimate: 30, focus: "injury" },
+  { name: "Lotta Latency", reason: "Fever and body aches", area: "general", esi: 3, waited: 6, estimate: 25, focus: "general" },
+  { name: "Tiny Tokens", reason: "Toddler with ear pain", area: "head", esi: 4, waited: 22, estimate: 30, focus: "pediatric" },
+  { name: "Gigi Abyte", reason: "Cut finger, bleeding stopped", area: "left-hand", esi: 5, waited: 71, estimate: 40, focus: "injury" },
+  { name: "Mel Grokovich", reason: "Abdominal pain since lunch", area: "upper-abdomen", esi: 3, waited: 14, estimate: 25, focus: "general" },
+  { name: "Kat Egorical", reason: "Child with a rash and fever", area: "chest", esi: 3, waited: 31, estimate: 25, focus: "pediatric" },
+  { name: "Ivan Overfit", reason: "Wrist pain after biking", area: "left-wrist", esi: 4, waited: 9, estimate: 30, focus: "injury" },
+  { name: "Mae Trix", reason: "Sinus pressure for a week", area: "face", esi: 5, waited: 47, estimate: 40, focus: "general" },
+  { name: "Lou Pback", reason: "Back strain lifting a couch", area: "lower-back", esi: 4, waited: 36, estimate: 30, focus: "injury" },
+  { name: "Baby Grok Jr.", reason: "Infant with a cough", area: "chest", esi: 3, waited: 3, estimate: 25, focus: "pediatric" },
 ] as const;
 
 export async function runRushHour() {
@@ -28,7 +28,7 @@ export async function runRushHour() {
       data: {
         id,
         locationId: "east",
-        name: `${row.name} (synthetic)`,
+        name: row.name,
         age: 20 + index * 9,
         symptoms: `${row.reason}. Pain ${8 - row.esi}/10.`,
         bodyArea: row.area,
