@@ -219,7 +219,7 @@ export function InsightsView() {
             </div>
             <div className="flex items-center gap-3">
               {d.flow.bestClinicSavedPct ? <p className="text-3xl font-semibold text-emerald-700">−{d.flow.bestClinicSavedPct}%<span className="block text-xs font-medium text-[#00274c]/65">weighted waiting, best clinic</span></p> : null}
-              <Link href="/staff/flow" className="rounded-full bg-[#00274c] px-4 py-2 text-sm font-semibold text-[#ffcb05]">Open Flow</Link>
+              <Link href="/staff/board?view=flow" className="rounded-full bg-[#00274c] px-4 py-2 text-sm font-semibold text-[#ffcb05]">Open Flow</Link>
             </div>
           </section>
 
