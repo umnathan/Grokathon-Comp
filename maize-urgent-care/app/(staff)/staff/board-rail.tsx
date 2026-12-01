@@ -56,6 +56,7 @@ export function BoardRail({
   flow,
   flowUnavailable,
   refreshingCallPlan,
+  onOpenFlow,
 }: {
   patients: BoardPatient[];
   locationId: LocationId | null;
@@ -68,6 +69,7 @@ export function BoardRail({
   flow: FlowPlan | null;
   flowUnavailable: boolean;
   refreshingCallPlan: boolean;
+  onOpenFlow: () => void;
 }) {
   const rooms = usePoll<{ rooms: Room[] }>("/api/rooms", 4000, reloadToken).data?.rooms ?? [];
   const counts = usePoll<Counts>(`/api/staff/counts${locationId ? `?location=${locationId}` : ""}`, 4000, reloadToken).data;
@@ -81,7 +83,7 @@ export function BoardRail({
       <section className="rounded-2xl border-2 border-[#ffcb05] bg-white p-4" aria-labelledby="flow-title">
         <div className="flex items-center justify-between gap-2">
           <h2 id="flow-title" className="text-sm font-semibold text-[#00274c]">Next to call</h2>
-          <Link href="/staff/flow" className="text-xs font-semibold underline underline-offset-4">Full plan</Link>
+          <button type="button" onClick={onOpenFlow} className="cursor-pointer text-xs font-semibold underline underline-offset-4">Full plan</button>
         </div>
         {flowUnavailable ? <p className="mt-2 text-sm" role="status">The call plan couldn’t refresh. Waiting for a current plan.</p>
           : !flow ? <p className="mt-2 text-sm text-[#00274c]/70">Loading the call plan…</p> : null}

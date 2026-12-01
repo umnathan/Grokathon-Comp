@@ -21,6 +21,11 @@ import { MAIZE_LOCATIONS, findMaizeLocation, type LocationId } from "@/lib/locat
 import { asStringArray, unacknowledgedFlags } from "@/lib/staff/boardOrder";
 import { requiredCareFocus } from "@/lib/careFocus";
 
+/** Staff-facing names: drop the "(synthetic)" label the demo data carries. */
+function displayName(name: string) {
+  return name.replace(/\s*\(synthetic\)/i, "").trim();
+}
+
 /* ------------------------------------------------------------ Policy */
 
 export const POLICY = {
@@ -57,6 +62,7 @@ export type PlannedCall = {
   name: string;
   esi: number;
   waitedMin: number;
+  estimateMin: number | null;
   etaMin: number;
   doctorId: string;
   doctorName: string;
@@ -134,6 +140,7 @@ function schedule(order: WaitingPatient[], doctorsIn: Doctor[], roomsIn: Room[],
       name: patient.name,
       esi: patient.esi,
       waitedMin: patient.waitedMin,
+      estimateMin: patient.estimateMin,
       etaMin: Math.ceil(best.start),
       doctorId: best.doctor.id,
       doctorName: best.doctor.name,
@@ -266,6 +273,13 @@ function averages(calls: PlannedCall[]) {
 
 /* ------------------------------------------------------- Explanation */
 
+function minutes(value: number) {
+  if (value < 60) return `${Math.max(0, Math.round(value))} min`;
+  const h = Math.floor(value / 60);
+  const m = Math.round(value % 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
 function explain(
   next: PlannedCall,
   result: ReturnType<typeof optimize>,
@@ -281,7 +295,10 @@ function explain(
       : `Searched ${stats.plansEvaluated.toLocaleString()} call orders (4 starting plans, improved one move at a time) for ${stats.flexiblePatients} ESI 3–5 patients.`);
   }
   if (!s.hardPriority) {
-    reasons.push(`Priority ${s.total} = urgency ${s.urgency} (ESI ${next.esi}) + ${s.waited} for ${next.waitedMin + next.etaMin} min waited${s.overdue ? ` + ${s.overdue} because the quoted estimate has passed` : ""}.`);
+    const quoted = next.estimateMin;
+    reasons.push(quoted != null && next.waitedMin > quoted
+      ? `Has waited ${minutes(next.waitedMin)}, past the ${quoted} min we quoted, so it moves up.`
+      : `ESI ${next.esi}, waiting ${minutes(next.waitedMin)}${quoted != null ? ` (quoted ${quoted} min)` : ""}; calling now keeps the whole line shortest.`);
   }
   reasons.push(`${next.doctorName} matches this patient's care focus.`);
   reasons.push(`${next.roomName} is the earliest room to be ready.`);
@@ -294,12 +311,12 @@ function explain(
     const swapped = [order[1], order[0], ...order.slice(2)];
     const delta = result.costOf(swapped) - result.cost;
     const other = order[1];
-    const minutes = Math.round(delta / (WAIT_WEIGHT[3]));
+    const extra = Math.max(1, Math.round(delta / WAIT_WEIGHT[3]));
     runnerUp = {
       name: other.name,
       score: scorePatient(other).total,
       why: delta > 0.5
-        ? `calling ${other.name.split(" ")[0]} first instead adds about ${Math.max(1, minutes)} weighted min of waiting across the clinic`
+        ? `calling ${other.name.split(" ")[0]} first instead would add about ${extra} min of total waiting across the clinic`
         : "calling them first is about equal; the tie goes to the longer wait",
     };
   } else if (result.locked.length > 1 || (result.locked.length === 1 && order.length)) {
@@ -365,7 +382,7 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
   const clinics: ClinicFlow[] = locations.map((location) => {
     const waiting: WaitingPatient[] = patients.filter((p) => p.locationId === location.id).map((p) => ({
       id: p.id,
-      name: p.name,
+      name: displayName(p.name),
       esi: p.esiLevel ?? 3,
       waitedMin: Math.max(0, Math.round((now - p.arrivedAt.getTime()) / 60000)),
       estimateMin: p.waitEstimateMin,
@@ -377,7 +394,7 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
       const freeAt = d.status === "available" ? 0
         : d.status === "late" ? Math.max(1, d.expectedBackAt ? (d.expectedBackAt.getTime() - now) / 60000 : d.lateMinutes ?? 30)
         : current ? remainingFor(current.esiLevel, current.events[0]?.occurredAt) : 15;
-      return { id: d.id, name: d.name, focuses: d.careFocuses, freeAt, status: d.status };
+      return { id: d.id, name: displayName(d.name), focuses: d.careFocuses, freeAt, status: d.status };
     });
     const clinicRooms: Room[] = rooms.filter((r) => r.locationId === location.id).map((r) => {
       const occupant = r.patients[0];

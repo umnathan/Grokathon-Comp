@@ -13,21 +13,21 @@ const VISITS: {
   source: EsiSource; hoursAgo: number; waitMin: number; stayMin: number; outcome: "completed" | "walked_out" | "no_show";
   flag?: string; feedback?: [number, number, number]; message?: string; avsRejected?: boolean;
 }[] = [
-  { name: "Morgan Lee", location: "central", reason: "Sprained ankle playing soccer", area: "left-ankle", esi: 4, source: "bot", hoursAgo: 10.5, waitMin: 18, stayMin: 52, outcome: "completed", feedback: [5, 4, 5] },
-  { name: "Priya Nair", location: "central", reason: "Sore throat and fever for two days", area: "neck", esi: 4, source: "bot", hoursAgo: 9.8, waitMin: 22, stayMin: 41, outcome: "completed", feedback: [5, 4, 5], message: "Is there water in the waiting room?" },
-  { name: "Diego Alvarez", location: "east", reason: "Deep cut on hand from kitchen knife", area: "right-hand", esi: 3, source: "bot", hoursAgo: 9.1, waitMin: 12, stayMin: 64, outcome: "completed", feedback: [4, 4, 5] },
-  { name: "Hannah Kim", location: "west", reason: "Chest tightness when climbing stairs", area: "chest", esi: 2, source: "bot", hoursAgo: 8.6, waitMin: 4, stayMin: 95, outcome: "completed", flag: "exertional chest pain", feedback: [5, 5, 5] },
-  { name: "Owen Brooks", location: "central", reason: "Rash on forearm", area: "left-forearm", esi: 5, source: "bot", hoursAgo: 8.2, waitMin: 35, stayMin: 30, outcome: "completed", feedback: [4, 3, 4] },
-  { name: "Lena Fischer", location: "east", reason: "Lower back pain after lifting boxes", area: "lower-back", esi: 4, source: "staff", hoursAgo: 7.4, waitMin: 27, stayMin: 48, outcome: "completed", feedback: [4, 3, 5], message: "How much longer is the wait?" },
-  { name: "Marcus Bell", location: "west", reason: "Ear pain", area: "head", esi: 5, source: "fallback", hoursAgo: 6.9, waitMin: 40, stayMin: 25, outcome: "walked_out" },
-  { name: "Aisha Rahman", location: "central", reason: "Trouble breathing with wheezing", area: "chest", esi: 2, source: "bot", hoursAgo: 6.3, waitMin: 3, stayMin: 88, outcome: "completed", flag: "trouble breathing", feedback: [5, 5, 4] },
-  { name: "Tom Becker", location: "east", reason: "Twisted knee on the stairs", area: "right-knee", esi: 4, source: "bot", hoursAgo: 5.6, waitMin: 19, stayMin: 55, outcome: "completed", feedback: [5, 4, 4] },
-  { name: "Sofia Rossi", location: "west", reason: "Urinary pain", area: "pelvis", esi: 4, source: "bot", hoursAgo: 4.8, waitMin: 24, stayMin: 38, outcome: "completed", avsRejected: true },
-  { name: "Ethan Clarke", location: "central", reason: "Headache and nausea", area: "head", esi: 3, source: "staff", hoursAgo: 4.1, waitMin: 15, stayMin: 70, outcome: "completed", feedback: [4, 4, 4], message: "Can I get something for the nausea while I wait?" },
-  { name: "Grace Liu", location: "east", reason: "Pink eye", area: "face", esi: 5, source: "bot", hoursAgo: 3.5, waitMin: 31, stayMin: 22, outcome: "completed", feedback: [5, 4, 5] },
-  { name: "Jamal Wright", location: "central", reason: "Wrist pain after fall", area: "right-wrist", esi: 4, source: "fallback", hoursAgo: 2.9, waitMin: 21, stayMin: 0, outcome: "no_show" },
-  { name: "Nora Walsh", location: "west", reason: "Stomach pain, lower right", area: "right-lower-abdomen", esi: 3, source: "bot", hoursAgo: 2.2, waitMin: 11, stayMin: 75, outcome: "completed", feedback: [5, 5, 5] },
-  { name: "Ben Ortiz", location: "east", reason: "Cough for a week", area: "chest", esi: 4, source: "bot", hoursAgo: 1.6, waitMin: 26, stayMin: 34, outcome: "completed", feedback: [4, 3, 4] },
+  { name: "Tensor Flowers", location: "central", reason: "Sprained ankle playing soccer", area: "left-ankle", esi: 4, source: "bot", hoursAgo: 10.5, waitMin: 18, stayMin: 52, outcome: "completed", feedback: [5, 4, 5] },
+  { name: "Lana Langmodel", location: "central", reason: "Sore throat and fever for two days", area: "neck", esi: 4, source: "bot", hoursAgo: 9.8, waitMin: 22, stayMin: 41, outcome: "completed", feedback: [5, 4, 5], message: "Is there water in the waiting room?" },
+  { name: "Gene Erative", location: "east", reason: "Deep cut on hand from kitchen knife", area: "right-hand", esi: 3, source: "bot", hoursAgo: 9.1, waitMin: 12, stayMin: 64, outcome: "completed", feedback: [4, 4, 5] },
+  { name: "Max Tokens", location: "west", reason: "Chest tightness when climbing stairs", area: "chest", esi: 2, source: "bot", hoursAgo: 8.6, waitMin: 4, stayMin: 95, outcome: "completed", flag: "exertional chest pain", feedback: [5, 5, 5] },
+  { name: "Penny Prompt", location: "central", reason: "Rash on forearm", area: "left-forearm", esi: 5, source: "bot", hoursAgo: 8.2, waitMin: 35, stayMin: 30, outcome: "completed", feedback: [4, 3, 4] },
+  { name: "Cass Cache", location: "east", reason: "Lower back pain after lifting boxes", area: "lower-back", esi: 4, source: "staff", hoursAgo: 7.4, waitMin: 27, stayMin: 48, outcome: "completed", feedback: [4, 3, 5], message: "How much longer is the wait?" },
+  { name: "Bitsy Grokowski", location: "west", reason: "Ear pain", area: "head", esi: 5, source: "fallback", hoursAgo: 6.9, waitMin: 40, stayMin: 25, outcome: "walked_out" },
+  { name: "Neura Nettles", location: "central", reason: "Trouble breathing with wheezing", area: "chest", esi: 2, source: "bot", hoursAgo: 6.3, waitMin: 3, stayMin: 88, outcome: "completed", flag: "trouble breathing", feedback: [5, 5, 4] },
+  { name: "Dee Plearning", location: "east", reason: "Twisted knee on the stairs", area: "right-knee", esi: 4, source: "bot", hoursAgo: 5.6, waitMin: 19, stayMin: 55, outcome: "completed", feedback: [5, 4, 4] },
+  { name: "Groxanne Wells", location: "west", reason: "Urinary pain", area: "pelvis", esi: 4, source: "bot", hoursAgo: 4.8, waitMin: 24, stayMin: 38, outcome: "completed", avsRejected: true },
+  { name: "Al Gorithm", location: "central", reason: "Headache and nausea", area: "head", esi: 3, source: "staff", hoursAgo: 4.1, waitMin: 15, stayMin: 70, outcome: "completed", feedback: [4, 4, 4], message: "Can I get something for the nausea while I wait?" },
+  { name: "Emma Bedding", location: "east", reason: "Pink eye", area: "face", esi: 5, source: "bot", hoursAgo: 3.5, waitMin: 31, stayMin: 22, outcome: "completed", feedback: [5, 4, 5] },
+  { name: "Phil Tuning", location: "central", reason: "Wrist pain after fall", area: "right-wrist", esi: 4, source: "fallback", hoursAgo: 2.9, waitMin: 21, stayMin: 0, outcome: "no_show" },
+  { name: "Paige Rank", location: "west", reason: "Stomach pain, lower right", area: "right-lower-abdomen", esi: 3, source: "bot", hoursAgo: 2.2, waitMin: 11, stayMin: 75, outcome: "completed", feedback: [5, 5, 5] },
+  { name: "Chet Bott", location: "east", reason: "Cough for a week", area: "chest", esi: 4, source: "bot", hoursAgo: 1.6, waitMin: 26, stayMin: 34, outcome: "completed", feedback: [4, 3, 4] },
 ];
 
 const DOCTORS: Record<string, [string, string]> = {
@@ -38,7 +38,50 @@ const DOCTORS: Record<string, [string, string]> = {
 
 const at = (base: Date, minutes: number) => new Date(base.getTime() + minutes * 60000);
 
+/** Old demo names → Grok joke names. Applied to rows already in the database. */
+const RENAMES: Record<string, string> = {
+  "Alex Rivera": "Grokky Balboa",
+  "Jordan Blake": "Ada Byte",
+  "Sam Okonkwo": "Rob Ott",
+  "Riley Chen": "Holly Lucination",
+  "Morgan Lee": "Tensor Flowers",
+  "Priya Nair": "Lana Langmodel",
+  "Diego Alvarez": "Gene Erative",
+  "Hannah Kim": "Max Tokens",
+  "Owen Brooks": "Penny Prompt",
+  "Lena Fischer": "Cass Cache",
+  "Marcus Bell": "Bitsy Grokowski",
+  "Aisha Rahman": "Neura Nettles",
+  "Tom Becker": "Dee Plearning",
+  "Sofia Rossi": "Groxanne Wells",
+  "Ethan Clarke": "Al Gorithm",
+  "Grace Liu": "Emma Bedding",
+  "Jamal Wright": "Phil Tuning",
+  "Nora Walsh": "Paige Rank",
+  "Ben Ortiz": "Chet Bott",
+  "Chris Park": "Rex Groksworth",
+  "Dana Ross": "Lotta Latency",
+  "Eli Turner": "Tiny Tokens",
+  "Fatima Noor": "Gigi Abyte",
+  "Gabe Silva": "Mel Grokovich",
+  "Hana Ito": "Kat Egorical",
+  "Ivan Petrov": "Ivan Overfit",
+  "Jade Moore": "Mae Trix",
+  "Kofi Mensah": "Lou Pback",
+  "Lucia Gomez": "Baby Grok Jr.",
+};
+
+export async function renameDemoPatients() {
+  let renamed = 0;
+  for (const [oldName, newName] of Object.entries(RENAMES)) {
+    const result = await prisma.patient.updateMany({ where: { name: { in: [oldName, `${oldName} (synthetic)`] } }, data: { name: newName } });
+    renamed += result.count;
+  }
+  return renamed;
+}
+
 export async function loadDemoHistory() {
+  const renamed = await renameDemoPatients();
   let added = 0;
   const existingDoctors = new Set((await prisma.provider.findMany({ select: { id: true } })).map((row) => row.id));
   for (const [index, visit] of VISITS.entries()) {
@@ -49,7 +92,7 @@ export async function loadDemoHistory() {
     const called = at(arrived, visit.waitMin);
     const started = at(called, 3);
     const completed = at(arrived, visit.stayMin);
-    const name = `${visit.name} (synthetic)`;
+    const name = visit.name;
     const symptoms = `${visit.reason}. Pain ${Math.max(1, 8 - visit.esi)}/10.`;
     const roomName = visit.location === "central" ? "Room 1" : index % 2 ? "Exam 1" : "Exam 2";
     const finished = visit.outcome === "completed";
@@ -154,5 +197,5 @@ export async function loadDemoHistory() {
     });
     added += 1;
   }
-  return { added, total: VISITS.length };
+  return { added, renamed, total: VISITS.length };
 }

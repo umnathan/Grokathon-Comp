@@ -7,9 +7,9 @@ type Drill = { key: string; icon: string; label: string; detail: string; path: s
 
 const DRILLS: Drill[] = [
   { key: "rush", icon: "🚦", label: "Rush hour (flow optimizer)", detail: "Five more patients arrive at Maize East (3 rooms, an injury doctor and a pediatric doctor), some already past their estimate. Watch the Flow plan reorder the line and explain why.", path: "/api/staff/scenarios/rush" },
-  { key: "late", icon: "⏰", label: "Dr. Lee 30 min late", detail: "Alex Rivera is assigned to Dr. Lee. Grok proposes moving Alex to another doctor.", path: "/api/staff/scenarios/provider-late" },
-  { key: "room", icon: "⛔", label: "Room 3 down", detail: "Jordan Blake is in Room 3. Grok proposes moving them to a free room.", path: "/api/staff/scenarios/room-down" },
-  { key: "noshow", icon: "🚷", label: "Patient no-show", detail: "Sam Okonkwo was called to Room 2 and never arrived. Grok releases the room.", path: "/api/staff/scenarios/no-show" },
+  { key: "late", icon: "⏰", label: "Dr. Lee 30 min late", detail: "Grokky Balboa is assigned to Dr. Lee. Grok proposes moving Grokky to another doctor.", path: "/api/staff/scenarios/provider-late" },
+  { key: "room", icon: "⛔", label: "Room 3 down", detail: "Ada Byte is in Room 3. Grok proposes moving them to a free room.", path: "/api/staff/scenarios/room-down" },
+  { key: "noshow", icon: "🚷", label: "Patient no-show", detail: "Rob Ott was called to Room 2 and never arrived. Grok releases the room.", path: "/api/staff/scenarios/no-show" },
   { key: "noresponse", icon: "🔕", label: "Called patient not responding", detail: "A called patient isn’t answering. Grok drafts a check-in and suggests next steps.", path: "/api/staff/scenarios/no-response" },
   { key: "longwait", icon: "⌛", label: "Long wait", detail: "Someone has waited past their estimate. Grok sends an honest update and offers options.", path: "/api/staff/scenarios/long-wait" },
   { key: "drift", icon: "📈", label: "Estimate drift", detail: "The queue moved and an estimate is stale. Grok recalculates and updates the patient.", path: "/api/staff/scenarios/estimate-drift" },

@@ -10,6 +10,7 @@ import type { DoctorAvailability } from "@/lib/staff/providers";
 import { sendJson } from "./api-client";
 import { MessagesPanel } from "./messages-panel";
 import { PatientPinPanel } from "./pin-panel";
+import { IntakeCard } from "./intake-card";
 import { asRecord, formatWhen, statusLabel } from "./format";
 
 type VisitJson = {
@@ -141,8 +142,6 @@ export function VisitDetail({ patientId }: { patientId: string }) {
   const { patient } = detail;
   const intake = detail.events.find(event=>event.type==="patient.checked_in");
   const intakeData = intake?.payload && typeof intake.payload === "object" ? intake.payload as Record<string,unknown> : {};
-  const coverageLabels: Record<string,string> = {not_provided:"Not provided",insured:"Insured",self_pay:"Self-pay / uninsured",unsure:"Not sure"};
-  const planLabels: Record<string,string> = {demo_commercial:"Commercial / employer plan",demo_medicaid:"Medicaid",demo_medicare:"Medicare",demo_other:"Other plan"};
 
   return (
     <div>
@@ -152,7 +151,8 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         </Link>
       </p>
       <h1 className="mt-3 text-2xl font-semibold">{patient.name}</h1>
-      {patient.locationName ? <p className="mt-1 text-sm">{patient.locationName}</p> : null}
+      {patient.locationName ? <p className="mt-1 text-sm">{patient.locationName} · {patient.checkInCode}</p> : null}
+      <IntakeCard payload={intakeData} submittedAt={intake?.occurredAt ?? null} bodyArea={patient.bodyArea} bodyView={patient.bodyView} />
       <CareFocusControl
         key={`${patient.id}:${patient.careFocus}`}
         current={patient.careFocus}
@@ -204,17 +204,6 @@ export function VisitDetail({ patientId }: { patientId: string }) {
       <dl className="mt-6 grid gap-4 rounded-2xl border border-[#00274c]/15 bg-white p-5 sm:grid-cols-2">
         <Fact label="Status" value={statusLabel(patient.status)} />
         <Fact label="Check-in" value={patient.checkInCode} />
-        <Fact label="Checked in by" value={intakeData.check_in_for==="dependent"?"Caregiver · "+String(intakeData.caregiver_relationship ?? "relationship not provided"):intakeData.check_in_for==="self"?"Patient":"Not recorded"} />
-        <Fact label="Insurance (demo)" value={coverageLabels[String(intakeData.insurance_coverage)] ?? "Not provided"} />
-        {typeof intakeData.insurance_plan==="string" && planLabels[intakeData.insurance_plan] ? <Fact label="Plan type (demo)" value={planLabels[intakeData.insurance_plan]} /> : null}
-        {typeof intakeData.insurance_member_id==="string" ? <Fact label="Member ID (demo)" value={intakeData.insurance_member_id} /> : null}
-        {typeof intakeData.insurance_group_id==="string" ? <Fact label="Group number (demo)" value={intakeData.insurance_group_id} /> : null}
-        {typeof intakeData.symptom_onset==="string" ? <Fact label="Symptom onset" value={intakeData.symptom_onset} /> : null}
-        {typeof intakeData.allergies==="string" ? <Fact label="Reported allergies" value={intakeData.allergies} wide /> : null}
-        {typeof intakeData.medications==="string" ? <Fact label="Reported medications" value={intakeData.medications} wide /> : null}
-        {typeof intakeData.medical_history==="string" ? <Fact label="Reported medical history" value={intakeData.medical_history} wide /> : null}
-        {typeof intakeData.emergency_name==="string"?<Fact label="Emergency contact (demo)" value={[intakeData.emergency_name,intakeData.emergency_phone,intakeData.emergency_relationship].filter(v=>typeof v==="string").join(" · ")} wide/>:null}
-        {typeof intakeData.preferred_pharmacy==="string"?<Fact label="Preferred pharmacy (demo)" value={intakeData.preferred_pharmacy} wide/>:null}
         <Fact label="Age" value={patient.age == null ? "Not given" : String(patient.age)} />
         <Fact label="Arrived" value={`${formatWhen(patient.arrivedAt)} ET`} />
         <Fact
