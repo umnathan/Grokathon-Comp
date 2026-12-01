@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 type Wait = { queueCount: number; waitEstimateMin: number | null };
+type VisitLink = { id: string; name: string; status: string };
 
 export function FrontDesk() {
   const [wait, setWait] = useState<Wait | null>(null);
+  const [visits, setVisits] = useState<VisitLink[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -20,8 +22,22 @@ export function FrontDesk() {
         /* The desk still works if the estimate is briefly unreachable. */
       }
     }
+    async function loadVisits() {
+      try {
+        const response = await fetch("/api/patients", { cache: "no-store" });
+        if (!response.ok) return;
+        const body = (await response.json()) as { patients?: VisitLink[] };
+        if (!cancelled) setVisits(body.patients ?? []);
+      } catch {
+        /* The desk still works if the visit list is briefly unreachable. */
+      }
+    }
     void load();
-    const timer = window.setInterval(() => void load(), 8000);
+    void loadVisits();
+    const timer = window.setInterval(() => {
+      void load();
+      void loadVisits();
+    }, 8000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -76,6 +92,24 @@ export function FrontDesk() {
       >
         Check in
       </Link>
+
+      <section className="mt-8">
+        <h2 className="text-sm font-semibold tracking-[0.16em] text-[#00274C]">VISITS</h2>
+        {visits.length === 0 ? (
+          <p className="mt-2 text-sm text-[#00274C]/70">No visits yet.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {visits.map((visit) => (
+              <li key={visit.id}>
+                <Link href={`/patients/${visit.id}`} className="text-base font-semibold text-[#00274C] underline">
+                  {visit.name}
+                </Link>
+                <span className="text-sm text-[#00274C]/70"> · {visit.status.replaceAll("_", " ")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <p className="mt-6 text-sm leading-relaxed text-[#00274C]/70">
         This is not a diagnosis. If this is an emergency call 911.

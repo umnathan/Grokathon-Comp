@@ -2,7 +2,7 @@
 
 This file freezes webhook and callback JSON for Maize Urgent Care. The status machine and autonomy table stay in [SPEC.md](../SPEC.md) at commit `19f9980` (spec blob `83d8a096`). This file does not replace SPEC. It closes the fields SPEC left open for Workflow 2.
 
-JSON on the wire is snake_case. `GET /api/patients/:id` stays camelCase.
+JSON on the wire is snake_case. `GET /api/patients/:id` stays camelCase. `GET /api/patients` returns `{ "patients": [ ... ] }` with those same objects, newest arrival first, and writes nothing.
 
 | Workflow | Env var | Callback |
 | --- | --- | --- |
