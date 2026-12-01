@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { MAIZE_LOCATIONS } from "@/lib/locations";
 import { sendJson } from "./api-client";
-import { formatWhen, statusLabel } from "./format";
+import { formatElapsed, formatWhen, statusLabel } from "./format";
 import { useStaffLocation } from "./staff-location";
 
 type RoomJson = {
@@ -36,6 +36,7 @@ const ROOM_FILTERS = ["all", "available", "occupied", "cleaning", "down"] as con
 export function RoomsView() {
   const { location } = useStaffLocation();
   const [rooms, setRooms] = useState<RoomJson[] | null>(null);
+  const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -63,6 +64,7 @@ export function RoomsView() {
         }
         if (!controller.signal.aborted) {
           setRooms(payload.rooms);
+          setLastRefresh(Date.now());
           setLoadError(null);
         }
       } catch (error) {
@@ -260,7 +262,6 @@ export function RoomsView() {
             <ul className="divide-y divide-[#00274c]/10">
               {clinicRooms.map((room) => {
                 const canDown = room.status === "available" || room.status === "occupied" || room.status === "cleaning";
-                const canAvailable = room.status === "down" || room.status === "cleaning";
                 const downKey = `down:${room.id}`;
                 const availableKey = `available:${room.id}`;
                 return (
@@ -276,7 +277,18 @@ export function RoomsView() {
                             </Link>
                           ) : null}
                         </div>
-                        <p className="mt-1 text-xs text-[#00274c]/70">Updated <time dateTime={room.updatedAt}>{formatWhen(room.updatedAt)} ET</time></p>
+                        <p className="mt-1 text-xs text-[#00274c]/70">
+                          {lastRefresh !== null && (room.status === "cleaning" || room.status === "down") ? (
+                            <>{statusLabel(room.status)} for {formatElapsed(room.updatedAt, lastRefresh)} · </>
+                          ) : null}
+                          Updated <time dateTime={room.updatedAt}>{formatWhen(room.updatedAt)} ET</time>
+                        </p>
+                        {room.status === "cleaning" ? (
+                          <button type="button" className={`${blueButton} mt-2`} disabled={pending !== null} onClick={() => void markAvailable(room)}>
+                            {pending === availableKey ? "Marking ready…" : "Mark ready"}
+                          </button>
+                        ) : null}
+                        {actionError?.key === availableKey && room.status === "cleaning" ? <p role="alert" className="mt-2 text-sm">{actionError.message}</p> : null}
                       {room.downReason ? (
                         <p className="mt-3 text-sm leading-relaxed">
                           <span className="font-semibold">Reason. </span>
@@ -312,7 +324,7 @@ export function RoomsView() {
                           </form>
                         ) : null}
 
-                        {canAvailable ? (
+                        {room.status === "down" ? (
                           <button
                             type="button"
                             className={`${blueButton} mt-3`}
@@ -323,7 +335,7 @@ export function RoomsView() {
                           </button>
                         ) : null}
 
-                        {actionError?.key === downKey || actionError?.key === availableKey ? (
+                        {actionError?.key === downKey || (room.status === "down" && actionError?.key === availableKey) ? (
                           <p className="mt-2 text-sm" role="alert">
                             {actionError.message}
                           </p>

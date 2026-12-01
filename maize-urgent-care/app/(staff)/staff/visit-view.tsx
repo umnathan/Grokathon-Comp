@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import type { StaffEventJson, StaffPatientResponse } from "@/lib/staff/boardOrder";
 import { CARE_FOCUS } from "@/lib/careFocus";
+import type { DoctorAvailability } from "@/lib/staff/providers";
 
 import { sendJson } from "./api-client";
 import { asRecord, formatWhen, statusLabel } from "./format";
@@ -147,6 +148,7 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         pending={pending}
         onSave={(careFocus) => void run("care-focus", `/api/staff/patients/${patient.id}`, "PATCH", { careFocus })}
       />
+      {detail.doctorAvailability ? <DoctorMatch availability={detail.doctorAvailability} /> : null}
       <p className="mt-2 text-sm text-[#00274c]/75">
         Red flags and ESI stay on the live board. This page starts, completes, and closes the visit.
         The summary stays hidden from the patient until it is approved. Refreshes every 3 seconds.
@@ -275,6 +277,25 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         )}
       </section>
     </div>
+  );
+}
+
+function DoctorMatch({ availability }: { availability: DoctorAvailability }) {
+  const { careFocus, counts } = availability;
+  const available = counts.available ?? 0;
+  const otherStatuses = (["with_patient", "late", "off"] as const).flatMap((status) =>
+    counts[status] ? [`${counts[status]} ${status === "with_patient" ? "with patients" : statusLabel(status).toLowerCase()}`] : [],
+  );
+  const explanation = available > 0
+    ? `${available} matching ${available === 1 ? "doctor available" : "doctors available"} at this clinic.`
+    : otherStatuses.length
+      ? `No matching doctor is available right now. ${otherStatuses.join(" · ")}.`
+      : "No doctor at this clinic is listed for this care focus.";
+  return (
+    <section className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#00274c]/15 bg-slate-50 px-4 py-3 text-sm" aria-label="Doctor match">
+      <div><p className="font-semibold">Doctor match · {CARE_FOCUS[careFocus]}</p><p className="mt-1">{explanation}</p></div>
+      <Link href="/staff/doctors" className="font-semibold underline underline-offset-4">View doctor roster</Link>
+    </section>
   );
 }
 

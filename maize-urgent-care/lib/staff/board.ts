@@ -2,6 +2,8 @@ import { Prisma } from "@prisma/client";
 
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
+import { isCareFocus } from "@/lib/careFocus";
+import { getDoctorAvailability } from "@/lib/staff/providers";
 import { findMaizeLocation } from "@/lib/locations";
 import {
   type BoardPatient,
@@ -121,10 +123,14 @@ export async function loadStaffPatient(id: string): Promise<StaffPatientResponse
   const board = await loadBoard();
   const onBoard = board.patients.find((patient) => patient.id === id);
   const { events, ...patientRow } = row;
+  const doctorAvailability = ["checked_in", "triaging", "waiting", "escalated"].includes(row.status)
+    ? await getDoctorAvailability(row.locationId, isCareFocus(row.careFocus) ? row.careFocus : "general")
+    : null;
 
   return {
     disclaimer: DISCLAIMER,
     patient: onBoard ?? toBoardPatient(patientRow, null),
+    doctorAvailability,
     events: events.map(toEventJson),
   };
 }

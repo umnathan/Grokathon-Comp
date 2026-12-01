@@ -18,6 +18,11 @@ const links = [
     match: (path: string) => path.startsWith("/staff/rooms"),
   },
   {
+    href: "/staff/doctors",
+    label: "Doctors",
+    match: (path: string) => path.startsWith("/staff/doctors"),
+  },
+  {
     href: "/staff/scenario",
     label: "Scenario",
     match: (path: string) => path.startsWith("/staff/scenario"),

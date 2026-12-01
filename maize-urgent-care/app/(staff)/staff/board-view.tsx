@@ -10,7 +10,7 @@ import { useStaffLocation } from "./staff-location";
 import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardOrder";
 
 import { sendJson } from "./api-client";
-import { formatClock, formatWhen, GROUP_LABEL, statusLabel } from "./format";
+import { formatClock, formatElapsed, formatWhen, GROUP_LABEL, statusLabel } from "./format";
 
 const fieldClass =
   "rounded-lg border border-[#00274c]/20 bg-white px-3 py-2 text-sm text-[#00274c]";
@@ -23,6 +23,7 @@ const outlineButton =
 
 const ESI_OPTIONS = [1, 2, 3, 4, 5] as const;
 const BOARD_RETURN_KEY = "maize-staff-board-return";
+const isWaiting = (patient: BoardPatient) => patient.status === "waiting" || patient.status === "escalated";
 
 type ActivityEvent = { id: string; type: string; actor: string; occurredAt: string };
 
@@ -108,6 +109,7 @@ export function StaffBoard() {
   const [reloadToken, setReloadToken] = useState(0);
   const [refreshRequested, setRefreshRequested] = useState(false);
   const [search, setSearch] = useState("");
+  const [longestWaitFirst, setLongestWaitFirst] = useState(false);
   const returnScroll = useRef<number | null>(null);
   const boardReady = board !== null;
 
@@ -116,8 +118,9 @@ export function StaffBoard() {
       const raw = sessionStorage.getItem(BOARD_RETURN_KEY);
       if (!raw) return;
       sessionStorage.removeItem(BOARD_RETURN_KEY);
-      const saved = JSON.parse(raw) as { search?: string; selection?: string; scroll?: number };
+      const saved = JSON.parse(raw) as { search?: string; selection?: string; scroll?: number; longestWaitFirst?: boolean };
       setSearch(typeof saved.search === "string" ? saved.search : "");
+      setLongestWaitFirst(saved.longestWaitFirst === true);
       setSelection(findMaizeLocation(saved.selection)?.id ?? "all");
       if (typeof saved.scroll === "number") returnScroll.current = saved.scroll;
     } catch {}
@@ -134,7 +137,7 @@ export function StaffBoard() {
 
   function saveBoardPosition() {
     try {
-      sessionStorage.setItem(BOARD_RETURN_KEY, JSON.stringify({ selection, search, scroll: window.scrollY }));
+      sessionStorage.setItem(BOARD_RETURN_KEY, JSON.stringify({ selection, search, longestWaitFirst, scroll: window.scrollY }));
     } catch {}
   }
 
@@ -262,6 +265,13 @@ export function StaffBoard() {
     return matchesSearch;
   });
   const groups = groupPatients(visiblePatients);
+  const boardTime = Date.parse(board?.generatedAt ?? "");
+  if (longestWaitFirst) {
+    for (const group of groups) {
+      group.patients.sort((a, b) => Number(isWaiting(b)) - Number(isWaiting(a)) ||
+        (isWaiting(a) && isWaiting(b) ? Date.parse(a.arrivedAt) - Date.parse(b.arrivedAt) : 0));
+    }
+  }
   const hiddenFlagCount = patients.filter((patient) => patient.queueGroup === "unacknowledged_red_flag").length -
     visiblePatients.filter((patient) => patient.queueGroup === "unacknowledged_red_flag").length;
 
@@ -342,7 +352,12 @@ export function StaffBoard() {
       ) : null}
 
       <section className="mt-8 rounded-2xl border border-[#00274c]/15 bg-white p-4 sm:p-5" aria-labelledby="board-filter-heading">
-        <h2 id="board-filter-heading" className="text-base font-semibold">Find a visit</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="board-filter-heading" className="text-base font-semibold">Find a visit</h2>
+          <button type="button" aria-pressed={longestWaitFirst} className={longestWaitFirst ? blueButton : outlineButton} onClick={() => setLongestWaitFirst((current) => !current)}>
+            Longest waits first
+          </button>
+        </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <label className="grid gap-1 text-sm font-medium">
             Patient name or check-in code
@@ -363,6 +378,7 @@ export function StaffBoard() {
           {hiddenFlagCount > 0 ? ` ${hiddenFlagCount} ${hiddenFlagCount === 1 ? "visit with an unacknowledged red flag is" : "visits with unacknowledged red flags are"} outside these filters.` : ""}
         </p>
         {filtersActive ? <p className="mt-1 text-xs text-[#00274c]/70">Call next uses the full queue for the selected clinic.</p> : null}
+        {longestWaitFirst ? <p className="mt-1 text-xs text-[#00274c]/70">Sorts within each priority group. Call next still follows triage order.</p> : null}
       </section>
 
       {board && patients.length === 0 ? (
@@ -385,6 +401,7 @@ export function StaffBoard() {
                 <PatientCard
                   key={patient.id}
                   patient={patient}
+                  boardTime={boardTime}
                   onViewVisit={saveBoardPosition}
                   pinned={group.group === "unacknowledged_red_flag"}
                   draftEsi={draftEsi[patient.id] ?? (patient.esiLevel == null ? "" : String(patient.esiLevel))}
@@ -438,6 +455,7 @@ function groupPatients(patients: BoardPatient[]): { group: QueueGroup; patients:
 
 function PatientCard({
   patient,
+  boardTime,
   onViewVisit,
   pinned,
   draftEsi,
@@ -453,6 +471,7 @@ function PatientCard({
   onLeft,
 }: {
   patient: BoardPatient;
+  boardTime: number;
   onViewVisit: () => void;
   pinned: boolean;
   draftEsi: string;
@@ -489,8 +508,9 @@ function PatientCard({
         <div className="text-sm">
           <p className="font-medium">{patient.roomName ?? "No room assigned"}</p>
           <p className="text-[#00274c]/75">
-            {patient.waitEstimateMin != null && ["waiting", "escalated"].includes(patient.status) ? `Est. wait ${patient.waitEstimateMin} min · ` : ""}
-            Arrived {formatWhen(patient.arrivedAt)} ET
+            {isWaiting(patient)
+              ? `${formatElapsed(patient.arrivedAt, boardTime)} since check-in${patient.waitEstimateMin != null ? ` · Est. wait ${patient.waitEstimateMin} min` : ""}`
+              : `Arrived ${formatWhen(patient.arrivedAt)} ET`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

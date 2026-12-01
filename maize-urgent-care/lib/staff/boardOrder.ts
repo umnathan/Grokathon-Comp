@@ -79,6 +79,7 @@ export type StaffPatientResponse = {
   disclaimer: string;
   patient: BoardPatient;
   events: StaffEventJson[];
+  doctorAvailability?: import("./providers").DoctorAvailability | null;
 };
 
 export type RankInput = {

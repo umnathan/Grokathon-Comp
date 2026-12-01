@@ -84,10 +84,10 @@ export async function callNext(options: {
 
       const providerClaim = await tx.provider.updateMany({
         where: {
-          id: again.providerId, locationId, status: again.providerStatus,
+          id: again.providerId, locationId, status: "available", role: "physician",
           careFocuses: { has: again.careFocus ?? "general" },
         },
-        data: { status: again.providerStatus === "available" ? "with_patient" : "late" },
+        data: { status: "with_patient" },
       });
       if (providerClaim.count !== 1) {
         throw new ApiError(409, "no_provider_available", "No provider is available. Call next was not applied.");
@@ -150,7 +150,6 @@ type Plan = {
   roomName: string;
   providerId: string;
   providerName: string;
-  providerStatus: "available" | "late";
 };
 
 async function planCallNext(locationId: LocationId): Promise<Plan> {
@@ -207,20 +206,15 @@ async function planCallNext(locationId: LocationId): Promise<Plan> {
     throw new ApiError(409, "no_room_available", "No room is available. Call next was not applied.");
   }
 
-  let provider = patient.provider;
-  let providerStatus: "available" | "late" | null = null;
-  if (provider?.locationId === locationId && provider.careFocuses.includes(requiredFocus) &&
-    (provider.status === "available" || (careFocus === null && provider.status === "late"))) {
-    providerStatus = provider.status;
-  } else {
-    const available = await prisma.provider.findMany({
-      where: { locationId, status: "available", careFocuses: { has: requiredFocus } },
+  const assigned = patient.provider;
+  const provider = assigned?.locationId === locationId && assigned.role === "physician" &&
+    assigned.careFocuses.includes(requiredFocus) && assigned.status === "available"
+    ? assigned
+    : await prisma.provider.findFirst({
+      where: { locationId, status: "available", role: "physician", careFocuses: { has: requiredFocus } },
       orderBy: { name: "asc" },
     });
-    provider = available[0] ?? null;
-    providerStatus = provider ? "available" : null;
-  }
-  if (!provider || !providerStatus) {
+  if (!provider) {
     throw new ApiError(
       409,
       "no_provider_available",
@@ -236,6 +230,5 @@ async function planCallNext(locationId: LocationId): Promise<Plan> {
     roomName: room.name,
     providerId: provider.id,
     providerName: provider.name,
-    providerStatus,
   };
 }
