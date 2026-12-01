@@ -46,7 +46,9 @@ The patient app is `/` (live wait and Check in), `/check-in` (name, date of birt
 }
 ```
 
-If the URL is unset or the POST fails, `lib/triage.ts` runs instead. Grok calls back `PATCH /api/patients/{id}` with `Authorization: Bearer $GROKBOT_API_TOKEN`, `x-grokbot: triage`, and `Idempotency-Key`. The callback sets ESI, red flags, the status line, and `waiting` or `escalated`. A repeat of the same key is a no-op.
+If the URL is unset, the POST throws, or the routine returns a non-2xx status (including 401 and 5xx), `lib/triage.ts` runs so the patient does not stay in `triaging`. Grok calls back `PATCH /api/patients/{id}` with `Authorization: Bearer $GROKBOT_API_TOKEN`, `x-grokbot: triage`, and `Idempotency-Key`. The callback sets ESI, red flags, the status line, and `waiting` or `escalated`. A repeat of the same key is a no-op.
+
+When `GROKBOT_TRIAGE_WEBHOOK_SECRET` is set, or `GROKBOT_WEBHOOK_SIGNING_SECRET` is set and the triage secret is empty, the outbound POST is signed. The body is serialized once. The header is `x-grokbot-signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of t.rawBody>`. Discharge and scenario posts use `GROKBOT_DISCHARGE_WEBHOOK_SECRET` and `GROKBOT_SCENARIO_WEBHOOK_SECRET` the same way. With no secret, the POST is unsigned. Check the format with `npx tsx scripts/check-webhook-signature.ts`.
 
 `GET /api/patients/{id}` is what the status page polls. It returns `roomId` and `roomName`, queue place, wait minutes, and `avs` only after staff approve it.
 
@@ -98,7 +100,7 @@ Nathan still has to:
 
 1. Create a Neon Postgres database (and a dev branch if you want one for local work).
 2. Set `DATABASE_URL` to the Neon **pooled** connection string and `DIRECT_URL` to the Neon **direct** connection string. Prisma uses `directUrl` for `migrate deploy`.
-3. Set `APP_BASE_URL` (the public `https` origin, no trailing slash), `GROKBOT_TRIAGE_WEBHOOK_URL`, `GROKBOT_DISCHARGE_WEBHOOK_URL`, `GROKBOT_SCENARIO_WEBHOOK_URL`, and `GROKBOT_API_TOKEN`. Leave a webhook URL empty until that bot routine exists.
+3. Set `APP_BASE_URL` (the public `https` origin, no trailing slash), `GROKBOT_TRIAGE_WEBHOOK_URL`, `GROKBOT_DISCHARGE_WEBHOOK_URL`, `GROKBOT_SCENARIO_WEBHOOK_URL`, and `GROKBOT_API_TOKEN`. Leave a webhook URL empty until that bot routine exists. If the routine requires a signature, set that workflow's `GROKBOT_*_WEBHOOK_SECRET`, or one shared `GROKBOT_WEBHOOK_SIGNING_SECRET`.
 4. Point each Grok Bot callback at `${APP_BASE_URL}` plus the path in SPEC.md, with `Authorization: Bearer` set to `GROKBOT_API_TOKEN`.
 
 Do not commit `.env` or live webhook URLs.
