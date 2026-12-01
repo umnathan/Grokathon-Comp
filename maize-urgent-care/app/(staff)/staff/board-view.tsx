@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { ESI_LABELS } from "@/lib/copy";
+import { MAIZE_LOCATIONS } from "@/lib/locations";
 import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardOrder";
 
 import { sendJson } from "./api-client";
@@ -101,36 +102,48 @@ export function StaffBoard() {
   );
   const [leftReasons, setLeftReasons] = useState<Record<string, string>>({});
   const [reloadToken, setReloadToken] = useState(0);
+  const [refreshRequested, setRefreshRequested] = useState(false);
+  const [search, setSearch] = useState("");
+  const [locationFilter, setLocationFilter] = useState("");
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
   }, []);
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
+    let loading = false;
 
     async function load() {
+      if (loading) return;
+      loading = true;
       try {
-        const response = await fetch("/api/staff/board", { cache: "no-store" });
+        const response = await fetch("/api/staff/board", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         const payload = (await response.json()) as BoardResponse & { message?: string };
         if (!response.ok) {
           throw new Error(payload.message ?? "Could not load the board.");
         }
-        if (!ignore) {
+        if (!controller.signal.aborted) {
           setBoard(payload);
           setLoadError(null);
         }
       } catch (error) {
-        if (!ignore) {
+        if (!controller.signal.aborted) {
           setLoadError(error instanceof Error ? error.message : "Could not load the board.");
         }
+      } finally {
+        loading = false;
+        if (!controller.signal.aborted) setRefreshRequested(false);
       }
     }
 
     void load();
     const timer = setInterval(() => void load(), 3000);
     return () => {
-      ignore = true;
+      controller.abort();
       clearInterval(timer);
     };
   }, [reloadToken]);
@@ -204,7 +217,24 @@ export function StaffBoard() {
     }
   }
 
-  const groups = groupPatients(board?.patients ?? []);
+  const patients = board?.patients ?? [];
+  const query = search.trim().toLowerCase();
+  const codeQuery = query.replace(/[\s-]/g, "");
+  const filtersActive = Boolean(query || locationFilter);
+  const visiblePatients = patients.filter((patient) => {
+    const matchesLocation = !locationFilter || patient.locationName === locationFilter;
+    const matchesSearch = !query || patient.name.toLowerCase().includes(query) ||
+      Boolean(codeQuery && patient.checkInCode.toLowerCase().replace(/[\s-]/g, "").includes(codeQuery));
+    return matchesLocation && matchesSearch;
+  });
+  const groups = groupPatients(visiblePatients);
+  const hiddenFlagCount = patients.filter((patient) => patient.queueGroup === "unacknowledged_red_flag").length -
+    visiblePatients.filter((patient) => patient.queueGroup === "unacknowledged_red_flag").length;
+
+  function clearFilters() {
+    setSearch("");
+    setLocationFilter("");
+  }
 
   return (
     <div>
@@ -217,9 +247,24 @@ export function StaffBoard() {
             every 3 seconds.
           </p>
         </div>
-        <p className="text-sm text-[#00274c]/70">
-          {board ? `Updated ${formatClock(board.generatedAt)} ET` : "Loading the board"}
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-[#00274c]/70">
+            {board ? (
+              <>{loadError ? "Last updated " : "Updated "}<time dateTime={board.generatedAt}>{formatClock(board.generatedAt)} ET</time></>
+            ) : loadError ? "Board unavailable" : "Loading the board"}
+          </p>
+          <button
+            type="button"
+            className={outlineButton}
+            disabled={refreshRequested}
+            onClick={() => {
+              setRefreshRequested(true);
+              reload();
+            }}
+          >
+            {refreshRequested ? "Refreshing…" : "Refresh board"}
+          </button>
+        </div>
       </div>
 
       <ClinicOverview board={board} reloadToken={reloadToken} />
@@ -258,14 +303,48 @@ export function StaffBoard() {
 
       {loadError ? (
         <p className="mt-4 rounded-xl border border-[#00274c]/20 bg-white px-4 py-3 text-sm" role="alert">
-          {loadError}
+          {board ? "Couldn’t refresh. Showing the last loaded board. " : ""}{loadError}
         </p>
       ) : null}
+
+      <section className="mt-8 rounded-2xl border border-[#00274c]/15 bg-white p-4 sm:p-5" aria-labelledby="board-filter-heading">
+        <h2 id="board-filter-heading" className="text-base font-semibold">Find a visit</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-end">
+          <label className="grid gap-1 text-sm font-medium">
+            Patient name or check-in code
+            <input
+              type="search"
+              className={fieldClass}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              autoComplete="off"
+            />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
+            Clinic
+            <select className={fieldClass} value={locationFilter} onChange={(event) => setLocationFilter(event.target.value)}>
+              <option value="">All clinics</option>
+              {MAIZE_LOCATIONS.map((location) => <option key={location.id}>{location.name.en}</option>)}
+            </select>
+          </label>
+          <button type="button" className={outlineButton} disabled={!filtersActive} onClick={clearFilters}>
+            Clear filters
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-[#00274c]/75" role="status">
+          {board ? `Showing ${visiblePatients.length} of ${patients.length} visits.` : ""}
+          {hiddenFlagCount > 0 ? ` ${hiddenFlagCount} ${hiddenFlagCount === 1 ? "visit with an unacknowledged red flag is" : "visits with unacknowledged red flags are"} outside these filters.` : ""}
+        </p>
+        {filtersActive ? <p className="mt-1 text-xs text-[#00274c]/70">Filters only change this list. Call next uses the full board.</p> : null}
+      </section>
 
       {board && board.patients.length === 0 ? (
         <p className="mt-8 rounded-2xl border border-[#00274c]/15 bg-white p-6 text-sm">
           No one is in the clinic right now.
         </p>
+      ) : null}
+      {board && patients.length > 0 && visiblePatients.length === 0 ? (
+        <p className="mt-4 rounded-2xl border border-[#00274c]/15 bg-white p-5 text-sm">No visits match these filters.</p>
       ) : null}
 
       <div className="mt-8 space-y-8">
