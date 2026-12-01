@@ -24,7 +24,7 @@ Grok Bot triages (ESI 1–5), flags red flags, places the patient in the queue, 
 
 ### Workflow 2 (webhook on discharge)
 
-Grok Bot writes a plain-language after-visit summary, turns over the room, sends instructions, schedules a follow-up check-in, and flags patients who report getting worse.
+Grok Bot drafts a plain-language after-visit summary, sets the room to cleaning and then available, drafts instructions and a follow-up, and flags patients who report getting worse. Staff call the next patient.
 
 ## Planned stack
 
