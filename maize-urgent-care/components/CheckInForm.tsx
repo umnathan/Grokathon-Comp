@@ -92,6 +92,12 @@ export function CheckInForm() {
       <p className="mt-2 text-sm text-[#00274C]/70">
         Step {step + 1} of 3. This is not a diagnosis. If this is an emergency call 911.
       </p>
+      <p className="mt-3 rounded-xl bg-[#FFCB05]/25 px-3 py-2 text-xs font-medium">Hackathon demo — use fictional names, dates of birth and phone numbers only.</p>
+      <ol className="mt-5 grid grid-cols-3 gap-2 text-xs" aria-label="Check-in progress">
+        {["Your details", "Symptoms", "Body map"].map((label, index) => (
+          <li key={label} aria-current={index === step ? "step" : undefined} className={`rounded-lg px-2 py-2 text-center ${index === step ? "bg-[#00274C] font-semibold text-white" : index < step ? "bg-[#FFCB05] font-medium" : "bg-white text-[#00274C]/70"}`}>{index + 1}. {label}</li>
+        ))}
+      </ol>
       <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#00274C]/10">
         <div
           className="h-full bg-[#FFCB05]"
@@ -167,6 +173,7 @@ export function CheckInForm() {
 
       {step === 2 ? (
         <section className="mt-8">
+          <p className="mb-3 text-sm text-[#00274C]/80">Select the area that best matches your symptoms. Use the front and back views to locate it.</p>
           <div className="flex gap-2">
             {(["front", "back"] as const).map((side) => (
               <button
@@ -193,7 +200,7 @@ export function CheckInForm() {
         </section>
       ) : null}
 
-      {error ? <p className="mt-4 text-sm font-semibold text-[#8C2F00]">{error}</p> : null}
+      {error ? <p role="alert" className="mt-4 text-sm font-semibold text-[#8C2F00]">{error}</p> : null}
 
       <div className="mt-8 flex gap-3">
         {step > 0 ? (
@@ -234,7 +241,7 @@ export function CheckInForm() {
             onClick={() => void submit()}
             className="flex-1 rounded-full bg-[#FFCB05] px-5 py-3 font-semibold text-[#00274C] disabled:opacity-60"
           >
-            {pending ? "Sending…" : "Finish check-in"}
+            {pending ? "Processing check-in…" : "Finish check-in"}
           </button>
         )}
       </div>
