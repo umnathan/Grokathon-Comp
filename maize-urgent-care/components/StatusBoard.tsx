@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PatientActions } from "./PatientActions";
 
 type TimelineStep={status:string;label:string;state:"done"|"current"|"upcoming"};
 type StatusPayload={
-  id:string;name:string;status:string;checkInCode:string;arrivedAt:string;summaryApprovedAt:string|null;
+  id:string;name:string;status:string;feedbackSubmitted:boolean;checkInCode:string;arrivedAt:string;summaryApprovedAt:string|null;
   esiLabel:string|null;statusPageText:string|null;waitEstimateMin:number|null;queuePosition:number|null;roomName:string|null;
   avs:string|null;dischargeInstructions:string|null;followUpBookedAt:string|null;disclaimer:string;reviewing:boolean;timeline:TimelineStep[];
 };
@@ -21,6 +22,10 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
   const [missing,setMissing]=useState(initial==null);
   const [language,setLanguage]=useState<"en"|"es">("en");
   const [offline,setOffline]=useState(false);
+  const [refresh,setRefresh]=useState(0);
+  const [roomNotice,setRoomNotice]=useState(true);
+  const [largeText,setLargeText]=useState(false);
+  const [waitHistory,setWaitHistory]=useState<{minutes:number;at:number}[]>([]);
   const [copyState,setCopyState]=useState<"idle"|"copied"|"failed">("idle");
   const t=translations[language],labels=language==="es"?spanish:english;
   useEffect(()=>{try{if(localStorage.getItem("maize-language")==="es")setLanguage("es");}catch{}},[]);
@@ -38,7 +43,10 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
     }
     void load();const timer=window.setInterval(()=>void load(),3000);
     return()=>{cancelled=true;window.clearInterval(timer);};
-  },[patientId]);
+  },[patientId,refresh]);
+  useEffect(()=>{if(status?.waitEstimateMin!=null&&status.queuePosition!=null){const minutes=status.waitEstimateMin;setWaitHistory(old=>old.at(-1)?.minutes===minutes?old:[...old.slice(-5),{minutes,at:Date.now()}]);}},[status?.waitEstimateMin,status?.queuePosition]);
+  useEffect(()=>{setRoomNotice(true);},[status?.roomName,status?.status]);
+  useEffect(()=>{try{if(localStorage.getItem("maize-large-text")==="yes")setLargeText(true);}catch{}},[]);
   function chooseLanguage(value:"en"|"es"){
     setLanguage(value);try{localStorage.setItem("maize-language",value);}catch{}
   }
@@ -54,9 +62,10 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
     const link=document.createElement("a");link.href=url;link.download="maize-after-visit-summary.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   const action="cursor-pointer rounded-xl border border-[#00274C]/20 px-4 py-2.5 text-sm font-semibold transition active:scale-95 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none";
-  return <main lang={language} className="mx-auto min-h-screen w-full max-w-6xl px-5 py-8 text-[#00274C] sm:px-8 lg:px-10 lg:py-12">
+  return <main lang={language} className={"mx-auto min-h-screen w-full max-w-6xl px-5 py-8 text-[#00274C] sm:px-8 lg:px-10 lg:py-12 "+(largeText?"[&_.text-xs]:text-sm [&_.text-sm]:text-base [&_.text-base]:text-lg":"")}>
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
       <Link href="/" className="text-sm font-semibold tracking-wider">MAIZE · {t.home}</Link>
+      <button type="button" aria-pressed={largeText} onClick={()=>{setLargeText(!largeText);try{localStorage.setItem("maize-large-text",largeText?"no":"yes");}catch{}}} className={action}>{language==="es"?"Texto grande":"Larger text"}</button>
       <div className="flex gap-1 rounded-full bg-white p-1 border border-[#00274C]/15" aria-label="Language / Idioma">
         {(["en","es"] as const).map(value=><button key={value} type="button" aria-pressed={language===value} onClick={()=>chooseLanguage(value)} className={"cursor-pointer rounded-full px-3 py-1.5 text-sm font-semibold "+(language===value?"bg-[#00274C] text-white":"hover:bg-slate-100")}>{value==="en"?"English":"Español"}</button>)}
       </div>
@@ -66,6 +75,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
         <div><p className="text-xs font-semibold uppercase tracking-widest">{t.visit}</p><h1 className="mt-2 font-serif text-4xl sm:text-5xl">{status.name}</h1></div>
         <p className="flex items-center gap-2 text-xs font-medium" role="status"><span className={"h-2.5 w-2.5 rounded-full "+(offline?"bg-amber-500":"bg-emerald-600")}/>{offline?t.offline:t.live}</p>
       </div>
+      {status.status==="called"&&status.roomName&&roomNotice?<aside role="alert" className="mt-6 rounded-3xl border-2 border-[#00274C] bg-[#FFCB05] p-6 print:hidden"><div className="flex justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest">{language==="es"?"Es tu turno":"It’s your turn"}</p><h2 className="mt-2 text-3xl font-bold">{t.go} {status.roomName}</h2><p className="mt-2 text-sm">{language==="es"?"Muestra tu código al médico junto con tu identificación.":"Show your check-in code to the doctor with your ID."}</p></div><button className="self-start rounded-full border border-[#00274C]/30 px-3 py-2 text-sm font-semibold" onClick={()=>setRoomNotice(false)}>{language==="es"?"Entendido":"Got it"}</button></div></aside>:null}
       <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1.35fr] print:hidden">
         <section className="rounded-3xl border border-[#00274C]/15 bg-white p-5 sm:p-7">
           <p className="text-sm font-semibold text-emerald-700">✓ {t.confirmed}</p>
@@ -74,6 +84,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           <p className="mt-2 text-sm">{t.show}</p>
           <button type="button" onClick={()=>void copyCode()} className={"mt-4 "+action}>{copyState==="copied"?t.copied:t.copy}</button>
           <p aria-live="polite" className="mt-1 text-xs">{copyState==="failed"?t.copyFailed:""}</p>
+          <button type="button" className={"mt-4 ml-2 "+action} onClick={()=>{try{sessionStorage.setItem("maize-last-visit",patientId);setCopyState("idle");}catch{}}}>{language==="es"?"Guardar visita en esta pestaña":"Save visit in this tab"}</button>
           <p className="mt-4 text-xs text-[#00274C]/70">{t.arrived}: {date(status.arrivedAt)}</p>
         </section>
         <section aria-live="polite" className="rounded-3xl bg-[#00274C] p-6 text-white sm:p-8">
@@ -83,6 +94,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
             <div><p className="text-xs text-white/80">{t.position}</p><p className="text-4xl font-bold text-[#FFCB05]">#{status.queuePosition}</p></div>
             {status.waitEstimateMin!==null?<div><p className="text-xs text-white/80">{t.wait}</p><p className="text-4xl font-bold text-[#FFCB05]">~{status.waitEstimateMin} <span className="text-lg">{t.minutes}</span></p></div>:null}
           </div>:null}
+          {status.queuePosition!=null&&waitHistory.length>1?<div className="mt-5 border-t border-white/20 pt-3"><p className="text-xs font-semibold">{language==="es"?"Cambios en la espera":"Wait estimate changes"}</p><div className="mt-2 flex items-end gap-3">{waitHistory.map((item,i)=><div key={item.at+"-"+i} className="flex flex-1 flex-col items-center gap-1"><span className="text-xs">{item.minutes}m</span><div className="w-full max-w-12 rounded-t bg-[#FFCB05]" style={{height:Math.max(4,40*item.minutes/Math.max(1,...waitHistory.map(v=>v.minutes)))}}/></div>)}</div><p className="mt-2 text-xs text-white/75">{language==="es"?"Las estimaciones pueden cambiar según las necesidades clínicas.":"Estimates may change based on clinical needs."}</p></div>:null}
           {status.queuePosition===1?<p className="mt-3 text-sm">{t.next}</p>:null}
           {status.roomName&&(status.status==="called"||status.status==="in_progress")?<div className="mt-5 rounded-xl bg-[#FFCB05] p-4 text-[#00274C]"><p className="text-xs font-semibold">{status.status==="called"?t.go:t.room}</p><p className="text-3xl font-bold">{status.roomName}</p></div>:null}
           {status.statusPageText?<div className="mt-4 border-t border-white/20 pt-3 text-sm leading-relaxed">{language==="es"?<p className="mb-1 text-xs text-white/75">{t.original}</p>:null}<p>{status.statusPageText}</p></div>:null}
@@ -110,6 +122,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
         </>:<p className="mt-3 text-sm">{t.pending}</p>}
       </section>:null}
       {status.followUpBookedAt&&!status.avs?<section className="mt-5 rounded-2xl bg-white p-5"><h2 className="font-semibold">{t.follow}</h2><p className="mt-2">{date(status.followUpBookedAt)}</p></section>:null}
+      <PatientActions id={patientId} code={status.checkInCode} status={status.status} language={language} onChanged={()=>setRefresh(v=>v+1)} feedbackSubmitted={status.feedbackSubmitted}/>
       <footer className="mt-8 text-xs leading-relaxed text-[#00274C]/75">{t.demo} {t.emergency}</footer>
     </>}
   </main>;
