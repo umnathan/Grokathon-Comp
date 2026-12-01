@@ -59,7 +59,7 @@ export function CheckInForm() {
   async function submit() {
     setError(null);
     if (!bodyArea) {
-      setError("Tap where it hurts.");
+      setError("Choose a body region or general symptoms.");
       return;
     }
     setPending(true);
@@ -179,30 +179,10 @@ export function CheckInForm() {
 
       {step === 2 ? (
         <section className="mt-8">
-          <p className="mb-3 text-sm text-[#00274C]/80">Select the area that best matches your symptoms. Use the front and back views to locate it.</p>
-          <div className="flex gap-2">
-            {(["front", "back"] as const).map((side) => (
-              <button
-                key={side}
-                type="button"
-                onClick={() => {
-                  setView(side);
-                  setBodyArea(null);
-                }}
-                className={`rounded-full px-4 py-2 text-sm font-semibold capitalize ${
-                  view === side ? "bg-[#00274C] text-[#FFCB05]" : "bg-white text-[#00274C]"
-                }`}
-              >
-                {side}
-              </button>
-            ))}
+          <p className="mb-3 text-sm text-[#00274C]/80">Rotate the model and tap a region, or choose a precise location from the list. Select general symptoms if there is no specific location.</p>
+          <div className="rounded-3xl bg-white p-4">
+            <BodyMap view={view} selected={bodyArea} onSelect={setBodyArea} onViewChange={setView} />
           </div>
-          <div className="mt-4 rounded-3xl bg-white p-4">
-            <BodyMap view={view} selected={bodyArea} onSelect={setBodyArea} />
-          </div>
-          <p className="mt-3 text-sm">
-            {bodyArea ? `Marked: ${bodyArea.replace("-", " ")} (${view}).` : "Tap the area that hurts."}
-          </p>
         </section>
       ) : null}
 
