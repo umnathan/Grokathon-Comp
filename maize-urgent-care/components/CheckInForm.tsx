@@ -30,6 +30,12 @@ const SYMPTOM_LABELS: Record<string, string> = {
   suicidal: "Thoughts of self-harm",
 };
 
+function formatPhone(value: string): string {
+  const raw = value.replace(/\D/g, "");
+  const digits = (raw.length === 11 && raw.startsWith("1") ? raw.slice(1) : raw).slice(0, 10);
+  return [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6)].filter(Boolean).join("-");
+}
+
 export function CheckInForm() {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -117,7 +123,7 @@ export function CheckInForm() {
               className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
             />
           </label>
-          <Field label="Phone" value={phone} onChange={setPhone} autoComplete="tel" inputMode="tel" />
+          <Field label="Phone" value={phone} onChange={(value) => setPhone(formatPhone(value))} autoComplete="tel-national" inputMode="tel" placeholder="734-555-0100" />
         </section>
       ) : null}
 
@@ -255,12 +261,14 @@ function Field({
   onChange,
   autoComplete,
   inputMode,
+  placeholder,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   autoComplete?: string;
   inputMode?: "tel" | "text";
+  placeholder?: string;
 }) {
   return (
     <label className="block text-sm font-semibold">
@@ -269,6 +277,7 @@ function Field({
         value={value}
         autoComplete={autoComplete}
         inputMode={inputMode}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
       />
