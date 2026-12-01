@@ -92,9 +92,9 @@ export function CheckInForm() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-md px-5 py-8 text-[#00274C]">
+    <main className="mx-auto min-h-screen w-full max-w-4xl px-5 py-8 sm:px-8 lg:px-10 lg:py-12 text-[#00274C]">
       <p className="text-xs font-semibold tracking-[0.18em]">MAIZE URGENT CARE</p>
-      <h1 className="mt-3 font-serif text-3xl">Check in</h1>
+      <h1 className="mt-3 font-serif text-3xl sm:text-4xl">Check in</h1>
       <p className="mt-2 text-sm text-[#00274C]/70">
         Step {step + 1} of 3. This is not a diagnosis. If this is an emergency call 911.
       </p>
@@ -112,7 +112,7 @@ export function CheckInForm() {
       </div>
 
       {step === 0 ? (
-        <section className="mt-8 space-y-4">
+        <section className="mt-8 grid gap-4 rounded-3xl bg-white p-5 sm:grid-cols-2 sm:p-8 [&>label:first-child]:sm:col-span-2">
           <Field label="Name" value={name} onChange={setName} autoComplete="name" />
           <label className="block text-sm font-semibold">
             Date of birth
@@ -128,7 +128,7 @@ export function CheckInForm() {
       ) : null}
 
       {step === 1 ? (
-        <section className="mt-8 space-y-5">
+        <section className="mt-8 space-y-6 rounded-3xl bg-white p-5 sm:p-8">
           <label className="block text-sm font-semibold">
             Reason for the visit
             <textarea
@@ -188,7 +188,7 @@ export function CheckInForm() {
 
       {error ? <p role="alert" className="mt-4 text-sm font-semibold text-[#8C2F00]">{error}</p> : null}
 
-      <div className="mt-8 flex gap-3">
+      <div className="mt-8 flex gap-3 sm:ml-auto sm:max-w-md">
         {step > 0 ? (
           <button
             type="button"
