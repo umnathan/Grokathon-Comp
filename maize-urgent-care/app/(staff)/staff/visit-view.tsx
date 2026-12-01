@@ -385,7 +385,10 @@ function AvsPanel({
   const openTasks = visit.tasks.filter(
     (task) =>
       task.status === "pending" &&
-      (task.type === "publish_avs" || task.type === "book_followup"),
+      (task.type === "publish_avs" ||
+        task.type === "book_followup" ||
+        task.type === "reassign_provider" ||
+        task.type === "escalate_beyond_notify"),
   );
   return (
     <section className="mt-6 rounded-2xl border border-[#00274c]/15 bg-white p-5">

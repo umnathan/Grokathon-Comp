@@ -1,5 +1,5 @@
 import { GrokAuthError, requireGrokBot } from "@/lib/auth";
-import { dischargeHttpBody, runDischargeCallback } from "@/lib/discharge";
+import { applyFollowUpReply, dischargeHttpBody, runDischargeCallback } from "@/lib/discharge";
 import { idempotencyKeysDisagree, keyFromRequest } from "@/lib/idempotency";
 import { ApiError, handle, json } from "@/lib/staff/http";
 import { readSignedJson, WebhookSignatureError } from "@/lib/webhooks";
@@ -44,6 +44,17 @@ export function PATCH(
         "idempotency_key_mismatch",
         "idempotency_key does not match the Idempotency-Key header.",
       );
+    }
+
+    if (body.event === "followup.reply" || typeof body.getting_worse === "boolean") {
+      const reply = typeof body.body === "string" ? body.body : "";
+      const result = await applyFollowUpReply({
+        patientId: id,
+        gettingWorse: body.getting_worse === true,
+        body: reply,
+        idempotencyKey: headerKey,
+      });
+      return json(result);
     }
 
     const result = await runDischargeCallback({

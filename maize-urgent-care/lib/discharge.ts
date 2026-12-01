@@ -170,6 +170,34 @@ export async function applyFollowUpReply(
         where: { patientId: input.patientId },
         data: { gettingWorse: true },
       });
+      const existing = await prisma.task.findFirst({
+        where: { patientId: input.patientId, type: "escalate_beyond_notify", status: "pending" },
+      });
+      if (!existing) {
+        const task = await prisma.task.create({
+          data: {
+            type: "escalate_beyond_notify",
+            status: "pending",
+            requiresApproval: true,
+            title: "Do not change care from this reply",
+            rationale:
+              "A worse reply is not a reason to tell the patient to leave or to contact emergency services for them.",
+            recommendedAction: "Reject this unless staff decide a care-changing step is needed.",
+            expectedBenefit: "The patient is not sent away unless staff choose that.",
+            payload: { patient_id: input.patientId },
+            patientId: input.patientId,
+            createdBy: "system",
+          },
+        });
+        await appendEvent({
+          type: "task.created",
+          actor: "system",
+          patientId: input.patientId,
+          taskId: task.id,
+          idempotencyKey: `${input.idempotencyKey}:task`,
+          payload: { task_type: "escalate_beyond_notify", requires_approval: true },
+        });
+      }
     }
     await appendEvent({
       type: "followup.reply",
