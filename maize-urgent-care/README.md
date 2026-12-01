@@ -20,6 +20,10 @@ Step 3 of check-in shows a rotatable WebGL body (three.js) built from the CC0 Ma
 
 The visit page has a message thread with the front desk. Grok auto-acknowledges each new question, and a waiting patient whose message sounds urgent (red-flag phrases, "chest pain", "can't breathe", "worse") is re-flagged for staff. Staff reply from the visit page (`/staff/patients/[id]`), and the board shows "Message waiting" until they do. Routes: `POST /api/patients/{id}/actions` with `action: "message"`, and `GET`/`POST /api/staff/patients/{id}/messages` (bearer tokens are rejected on POST).
 
+### Flow optimizer
+
+`lib/flow.ts` re-plans each clinic on every staff poll. It searches call orders for ESI 3–5 patients (every order up to 8 patients, local search above that), simulates each one forward with doctor and room assignment, and keeps the plan with the lowest urgency-weighted wait plus penalties for passing quoted estimates. Red flags and ESI 1–2 are locked first and re-checked by call-next on the server. The board's Flow plan panel and `/staff/flow` show the next call, why, the runner-up counterfactual, and the gain over first-come; patients see the live ETA; plan changes are logged as `flow.plan_updated`. `POST /api/rooms/call-next` accepts optional `patientId`, `roomId`, and `providerId`. The Rush hour drill adds synthetic waiting patients at Maize East.
+
 ## Staff app (`/staff`)
 
 Live board sorted by urgency, rooms, visit detail, after-visit summary, and follow-up.

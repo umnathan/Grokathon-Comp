@@ -42,7 +42,9 @@ export async function callNext(options: {
   }
 
   const preferredRoomId = typeof options.body.roomId === "string" && options.body.roomId ? options.body.roomId : undefined;
-  const plan = await planCallNext(locationId, preferredRoomId);
+  const pick = (field: string) => (typeof options.body[field] === "string" && options.body[field] ? (options.body[field] as string) : undefined);
+  const prefer = { roomId: preferredRoomId, patientId: pick("patientId"), providerId: pick("providerId") };
+  const plan = await planCallNext(locationId, prefer);
   const key = staffIdempotencyKey(
     options.req,
     options.body,
@@ -50,7 +52,7 @@ export async function callNext(options: {
   );
 
   const outcome = await runStaffMutation(key, async () => {
-    const again = await planCallNext(locationId, preferredRoomId);
+    const again = await planCallNext(locationId, prefer);
     if (
       again.patientId !== plan.patientId ||
       again.careFocus !== plan.careFocus ||
@@ -153,8 +155,16 @@ type Plan = {
   providerName: string;
 };
 
-/** `preferredRoomId` lets staff call the next patient into one specific free room. */
-async function planCallNext(locationId: LocationId, preferredRoomId?: string): Promise<Plan> {
+/**
+ * `prefer` lets staff (or the flow optimizer's plan) choose the room, the
+ * patient, and the doctor. Safety rules still apply: unacknowledged red
+ * flags block, and an ESI 1–2 patient is never skipped for a less urgent one.
+ */
+async function planCallNext(
+  locationId: LocationId,
+  prefer: { roomId?: string; patientId?: string; providerId?: string } = {},
+): Promise<Plan> {
+  const preferredRoomId = prefer.roomId;
   const patients = await prisma.patient.findMany({
     where: { locationId, status: { in: ["waiting", "escalated"] } },
     include: { redFlagAcks: true, provider: true },
@@ -191,7 +201,16 @@ async function planCallNext(locationId: LocationId, preferredRoomId?: string): P
     });
   }
 
-  const patient = patients[callableIndex];
+  const patient = prefer.patientId ? patients.find((candidate) => candidate.id === prefer.patientId) : patients[callableIndex];
+  if (prefer.patientId && !patient) {
+    throw new ApiError(409, "patient_not_waiting", "That patient is no longer waiting at this clinic. Call next was not applied.");
+  }
+  if (patient && openFlags(patient).length > 0) {
+    throw new ApiError(409, "red_flags_unacknowledged", RED_FLAG_MESSAGE, { blockingPatientIds: [patient.id] });
+  }
+  if (patient && patients.some((other) => other.id !== patient.id && (other.esiLevel ?? 9) <= 2 && (other.esiLevel ?? 9) < (patient.esiLevel ?? 9))) {
+    throw new ApiError(409, "urgent_patient_waiting", "A more urgent ESI 1–2 patient is waiting. Call next was not applied.");
+  }
   if (!patient) {
     throw new ApiError(409, "no_patient_waiting", "No patient is waiting. Call next was not applied.");
   }
@@ -212,13 +231,21 @@ async function planCallNext(locationId: LocationId, preferredRoomId?: string): P
   }
 
   const assigned = patient.provider;
-  const provider = assigned?.locationId === locationId && assigned.role === "physician" &&
+  const chosen = prefer.providerId
+    ? await prisma.provider.findFirst({
+      where: { id: prefer.providerId, locationId, status: "available", role: "physician", careFocuses: { has: requiredFocus } },
+    })
+    : null;
+  if (prefer.providerId && !chosen) {
+    throw new ApiError(409, "provider_not_available", "That doctor is not free for this patient. Call next was not applied.");
+  }
+  const provider = chosen ?? (assigned?.locationId === locationId && assigned.role === "physician" &&
     assigned.careFocuses.includes(requiredFocus) && assigned.status === "available"
     ? assigned
     : await prisma.provider.findFirst({
       where: { locationId, status: "available", role: "physician", careFocuses: { has: requiredFocus } },
       orderBy: { name: "asc" },
-    });
+    }));
   if (!provider) {
     throw new ApiError(
       409,

@@ -7,7 +7,8 @@ import { MAIZE_LOCATIONS, type LocationId } from "@/lib/locations";
 import type { BoardPatient } from "@/lib/staff/boardOrder";
 
 import { formatClock } from "./format";
-import { actorLabel, describeEvent, type FeedEvent } from "./ui";
+import { actorLabel, describeEvent, EsiBadge, type FeedEvent } from "./ui";
+import type { ClinicFlow, FlowPlan } from "@/lib/flow";
 
 type Room = { id: string; locationId: string; name: string; status: string; activePatientId: string | null };
 type Counts = { redFlags: number; approvals: number; messages: number };
@@ -50,47 +51,74 @@ export function BoardRail({
   pending,
   callError,
   onCallNext,
+  flow,
 }: {
   patients: BoardPatient[];
   locationId: LocationId | null;
   reloadToken: number;
   pending: string | null;
   callError: { locationId: string; message: string } | null;
-  onCallNext: (locationId: LocationId) => void;
+  onCallNext: (locationId: LocationId, next: NonNullable<ClinicFlow["next"]>) => void;
+  flow: FlowPlan | null;
 }) {
   const rooms = usePoll<{ rooms: Room[] }>("/api/rooms", 4000, reloadToken).data?.rooms ?? [];
   const counts = usePoll<Counts>(`/api/staff/counts${locationId ? `?location=${locationId}` : ""}`, 4000, reloadToken).data;
   const feed = usePoll<{ events: (FeedEvent & { patientId?: string | null })[] }>("/api/staff/events", 5000, reloadToken);
   const clinics = MAIZE_LOCATIONS.filter((clinic) => !locationId || clinic.id === locationId);
+  void patients;
   const events = (feed.data?.events ?? []).filter((event) => !locationId || event.locationId === locationId).slice(0, 8);
 
   return (
     <aside className="space-y-4 xl:sticky xl:top-28 xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:pr-1" aria-label="Clinic status">
-      <section className={card} aria-labelledby="call-next-title">
-        <h2 id="call-next-title" className="text-sm font-semibold uppercase tracking-wide text-[#00274c]/70">Call next</h2>
-        <ul className="mt-3 space-y-2">
-          {clinics.map((clinic) => {
-            const waiting = patients.filter((p) => p.locationId === clinic.id && (p.status === "waiting" || p.status === "escalated")).length;
-            const free = rooms.filter((room) => room.locationId === clinic.id && room.status === "available").length;
-            const key = `call-next:${clinic.id}`;
+      <section className="rounded-2xl border-2 border-[#ffcb05] bg-white p-4" aria-labelledby="flow-title">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="flow-title" className="text-sm font-semibold uppercase tracking-wide text-[#00274c]/70">🧠 Flow plan · next call</h2>
+          <Link href="/staff/flow" className="text-xs font-semibold underline underline-offset-4">Full plan</Link>
+        </div>
+        {!flow ? <p className="mt-2 text-sm text-[#00274c]/70">Optimizing…</p> : null}
+        <ul className="mt-3 space-y-3">
+          {(flow?.clinics ?? []).filter((clinic) => !locationId || clinic.locationId === locationId).map((clinic) => {
+            const next = clinic.next;
+            const key = `call-next:${clinic.locationId}`;
             return (
-              <li key={clinic.id}>
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold">{clinic.name.en}</p>
-                    <p className="text-xs text-[#00274c]/70">{waiting} waiting · {free} {free === 1 ? "room" : "rooms"} free</p>
-                  </div>
-                  <button type="button" disabled={pending !== null || waiting === 0 || free === 0} onClick={() => onCallNext(clinic.id)}
-                    title={waiting === 0 ? "No one is waiting" : free === 0 ? "No room is free" : "Lowest ESI, then earliest arrival"}
-                    className="shrink-0 cursor-pointer rounded-full bg-[#00274c] px-3 py-1.5 text-xs font-semibold text-[#ffcb05] disabled:cursor-not-allowed disabled:opacity-40">
-                    {pending === key ? "Calling…" : "Call next"}
-                  </button>
+              <li key={clinic.locationId} className="rounded-xl bg-slate-50 p-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="text-sm font-semibold">{clinic.name}</p>
+                  <p className="text-[11px] text-[#00274c]/60">{clinic.order.length} waiting · walk-in ~{clinic.newArrivalWaitMin ?? "—"} min</p>
                 </div>
-                {callError?.locationId === clinic.id ? <p className="mt-1 px-1 text-xs text-red-800" role="alert">{callError.message}</p> : null}
+                {next ? (
+                  <>
+                    <p className="mt-1 text-sm">
+                      <span className="font-semibold">{next.name}</span> <EsiBadge level={next.esi} />
+                      <span className="block text-xs text-[#00274c]/70">→ {next.roomName} · {next.doctorName}{next.etaMin ? ` · in ~${next.etaMin} min` : " · now"}</span>
+                    </p>
+                    {clinic.predicted.weightedSavedPct && clinic.predicted.weightedSavedPct > 0 ? (
+                      <p className="mt-1 text-[11px] font-semibold text-emerald-800">Best of {clinic.search.plansEvaluated.toLocaleString()} plans · {clinic.predicted.weightedSavedPct}% less waiting than first-come</p>
+                    ) : clinic.search.plansEvaluated > 1 ? (
+                      <p className="mt-1 text-[11px] text-[#00274c]/60">Checked {clinic.search.plansEvaluated.toLocaleString()} plans · first-come is already best</p>
+                    ) : null}
+                    <details className="mt-1 text-xs">
+                      <summary className="cursor-pointer font-semibold text-[#00274c]/75">Why this call?</summary>
+                      <ul className="mt-1 list-disc space-y-1 pl-4 text-[#00274c]/80">
+                        {next.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                        {next.runnerUp ? <li>Runner-up {next.runnerUp.name}: {next.runnerUp.why}.</li> : null}
+                      </ul>
+                    </details>
+                    <button type="button" disabled={pending !== null || !next.callableNow} onClick={() => onCallNext(clinic.locationId, next)}
+                      title={next.blockedByFlag ? "Acknowledge the red flag first" : !next.callableNow ? "Waiting for a room or doctor to free up" : "Call this patient now"}
+                      className="mt-2 w-full cursor-pointer rounded-full bg-[#00274c] px-3 py-1.5 text-xs font-semibold text-[#ffcb05] disabled:cursor-not-allowed disabled:opacity-40">
+                      {pending === key ? "Calling…" : next.blockedByFlag ? "Acknowledge red flag first" : next.callableNow ? `Call ${next.name.split(" ")[0]} to ${next.roomName}` : `Ready in ~${next.etaMin} min`}
+                    </button>
+                  </>
+                ) : <p className="mt-1 text-xs text-[#00274c]/70">{clinic.summary}</p>}
+                {callError?.locationId === clinic.locationId ? <p className="mt-1 text-xs text-red-800" role="alert">{callError.message}</p> : null}
               </li>
             );
           })}
         </ul>
+        {(flow?.suggestions ?? []).filter((s) => !locationId || s.from === locationId || s.to === locationId).map((suggestion) => (
+          <p key={suggestion.from} className="mt-3 rounded-xl bg-sky-50 p-2.5 text-xs text-sky-950">⇄ {suggestion.text}</p>
+        ))}
       </section>
 
       <section className={card} aria-labelledby="attention-title">

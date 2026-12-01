@@ -4,6 +4,7 @@ import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
 import { summarizeLocationQueues } from "@/lib/locations";
 import { awaitingStaffReply, loadThread } from "@/lib/messages";
+import { computeFlowPlan, patientEta } from "@/lib/flow";
 
 const QUEUE_STATUSES: PatientStatus[] = ["waiting", "escalated"];
 
@@ -64,6 +65,7 @@ export async function loadPatientStatus(id: string) {
   const approved = Boolean(patient.visit?.avsApprovedAt && patient.visit.avsFinal);
   const timeline = buildTimeline(patient.status);
   const messages = await loadThread(patient.id);
+  const liveEtaMin = queuePosition != null ? await patientEta(patient.id, patient.locationId).catch(() => null) : null;
 
   return {
     id: patient.id,
@@ -89,6 +91,7 @@ export async function loadPatientStatus(id: string) {
     disclaimer: DISCLAIMER,
     timeline,
     reviewing: patient.status === "triaging",
+    liveEtaMin,
     messages,
     awaitingReply: awaitingStaffReply(messages),
     canMessage: patient.status !== "left",
@@ -147,9 +150,15 @@ export async function liveWaitEstimate() {
     .filter((value): value is number => value != null);
   const waitEstimateMin =
     estimates.length > 0 ? Math.min(...estimates) : queue.length === 0 ? 0 : null;
+  // Prefer the flow optimizer's prediction for someone walking in now.
+  const plan = await computeFlowPlan().catch(() => null);
+  const locations = summarizeLocationQueues(queue).map((row) => {
+    const predicted = plan?.clinics.find((clinic) => clinic.locationId === row.locationId)?.newArrivalWaitMin;
+    return predicted == null ? row : { ...row, waitMin: predicted, waitMax: predicted };
+  });
   return {
     queueCount: queue.length,
-    waitEstimateMin,
-    locations: summarizeLocationQueues(queue),
+    waitEstimateMin: locations.some((row) => row.waitMin != null) ? Math.min(...locations.flatMap((row) => (row.waitMin == null ? [] : [row.waitMin]))) : waitEstimateMin,
+    locations,
   };
 }

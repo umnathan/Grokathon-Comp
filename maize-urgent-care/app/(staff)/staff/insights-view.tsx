@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import type { Insights } from "@/lib/staff/insights";
@@ -206,6 +207,21 @@ export function InsightsView() {
               ) : <p className="text-sm text-[#00274c]/65">No ratings yet. Patients rate their visit from the visit page after discharge.</p>}
             </Panel>
           </div>
+
+          <section className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#ffcb05] bg-white p-5">
+            <div>
+              <h2 className="font-semibold">🧠 Flow optimizer, right now</h2>
+              <p className="mt-0.5 text-sm text-[#00274c]/75">
+                {d.flow.waiting
+                  ? `${d.flow.waiting} waiting · compared ${d.flow.plansEvaluated.toLocaleString()} call orders · predicted average wait ${d.flow.optimizedAvgWaitMin} min vs ${d.flow.firstComeAvgWaitMin} min first-come`
+                  : "No one is waiting, so there is nothing to optimize."}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {d.flow.bestClinicSavedPct ? <p className="text-3xl font-semibold text-emerald-700">−{d.flow.bestClinicSavedPct}%<span className="block text-xs font-medium text-[#00274c]/65">weighted waiting, best clinic</span></p> : null}
+              <Link href="/staff/flow" className="rounded-full bg-[#00274c] px-4 py-2 text-sm font-semibold text-[#ffcb05]">Open Flow</Link>
+            </div>
+          </section>
 
           <details className="mt-4 rounded-2xl border border-[#00274c]/15 bg-white p-4 text-sm">
             <summary className="cursor-pointer font-semibold">How “time saved” is estimated</summary>
