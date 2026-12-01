@@ -1,11 +1,14 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Maize Urgent Care",
-  description: "Doctors treat patients. Grok Bot runs everything else.",
+  title: { default: "Maize Urgent Care", template: "%s · Maize Urgent Care" },
+  description: "A simpler way to check in and follow your urgent care visit.",
+  icons: { icon: "/icon.svg" },
 };
+
+export const viewport: Viewport = { themeColor: "#00274C" };
 
 export default function RootLayout({
   children,
@@ -16,3 +19,4 @@ export default function RootLayout({
     </html>
   );
 }
+

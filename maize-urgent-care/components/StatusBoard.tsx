@@ -70,14 +70,14 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
         {(["en","es"] as const).map(value=><button key={value} type="button" aria-pressed={language===value} onClick={()=>chooseLanguage(value)} className={"cursor-pointer rounded-full px-3 py-1.5 text-sm font-semibold "+(language===value?"bg-[#00274C] text-white":"hover:bg-slate-100")}>{value==="en"?"English":"Español"}</button>)}
       </div>
     </header>
-    {missing?<h1 className="mt-8 font-serif text-3xl">{t.missing}</h1>:!status?<h1 className="mt-8 font-serif text-3xl">{t.loading}</h1>:<>
+    {missing?<section className="premium-card mt-8 p-8 text-center"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#FFCB05] text-2xl" aria-hidden="true">?</div><h1 className="mt-5 font-serif text-3xl">{t.missing}</h1><Link href="/" className="premium-primary mt-6">{t.home}</Link></section>:!status?<section className="mt-8" aria-label={t.loading}><div className="premium-skeleton h-10 w-2/3"/><div className="mt-6 grid gap-5 lg:grid-cols-2"><div className="premium-skeleton h-60"/><div className="premium-skeleton h-60"/></div></section>:<>
       <div className="mt-7 flex flex-wrap items-end justify-between gap-3 print:hidden">
         <div><p className="text-xs font-semibold uppercase tracking-widest">{t.visit}</p><h1 className="mt-2 font-serif text-4xl sm:text-5xl">{status.name}</h1></div>
         <p className="flex items-center gap-2 text-xs font-medium" role="status"><span className={"h-2.5 w-2.5 rounded-full "+(offline?"bg-amber-500":"bg-emerald-600")}/>{offline?t.offline:t.live}</p>
       </div>
-      {status.status==="called"&&status.roomName&&roomNotice?<aside role="alert" className="mt-6 rounded-3xl border-2 border-[#00274C] bg-[#FFCB05] p-6 print:hidden"><div className="flex justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest">{language==="es"?"Es tu turno":"It’s your turn"}</p><h2 className="mt-2 text-3xl font-bold">{t.go} {status.roomName}</h2><p className="mt-2 text-sm">{language==="es"?"Muestra tu código al médico junto con tu identificación.":"Show your check-in code to the doctor with your ID."}</p></div><button className="self-start rounded-full border border-[#00274C]/30 px-3 py-2 text-sm font-semibold" onClick={()=>setRoomNotice(false)}>{language==="es"?"Entendido":"Got it"}</button></div></aside>:null}
+      {status.status==="called"&&status.roomName&&roomNotice?<aside role="alert" className="premium-stage mt-6 rounded-3xl border-2 border-[#00274C] bg-[#FFCB05] p-6 shadow-lg print:hidden"><div className="flex justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest">{language==="es"?"Es tu turno":"It’s your turn"}</p><h2 className="mt-2 text-3xl font-bold">{t.go} {status.roomName}</h2><p className="mt-2 text-sm">{language==="es"?"Muestra tu código al médico junto con tu identificación.":"Show your check-in code to the doctor with your ID."}</p></div><button className="self-start rounded-full border border-[#00274C]/30 px-3 py-2 text-sm font-semibold" onClick={()=>setRoomNotice(false)}>{language==="es"?"Entendido":"Got it"}</button></div></aside>:null}
       <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1.35fr] print:hidden">
-        <section className="rounded-3xl border border-[#00274C]/15 bg-white p-5 sm:p-7">
+        <section className="premium-pass p-5 sm:p-7">
           <p className="text-sm font-semibold text-emerald-700">✓ {t.confirmed}</p>
           <p className="mt-4 text-xs font-semibold uppercase tracking-wider">{t.code}</p>
           <p className="mt-1 select-all break-all font-mono text-3xl font-bold tracking-wider">{status.checkInCode}</p>
@@ -85,9 +85,9 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           <button type="button" onClick={()=>void copyCode()} className={"mt-4 "+action}>{copyState==="copied"?t.copied:t.copy}</button>
           <p aria-live="polite" className="mt-1 text-xs">{copyState==="failed"?t.copyFailed:""}</p>
           <button type="button" className={"mt-4 ml-2 "+action} onClick={()=>{try{sessionStorage.setItem("maize-last-visit",patientId);setCopyState("idle");}catch{}}}>{language==="es"?"Guardar visita en esta pestaña":"Save visit in this tab"}</button>
-          <p className="mt-4 text-xs text-[#00274C]/70">{t.arrived}: {date(status.arrivedAt)}</p>
+          <div className="premium-pass-cut mt-5 pt-4"><p className="text-xs text-[#00274C]/70">{t.arrived}: {date(status.arrivedAt)}</p></div>
         </section>
-        <section aria-live="polite" className="rounded-3xl bg-[#00274C] p-6 text-white sm:p-8">
+        <section aria-live="polite" className="premium-navy p-6 sm:p-8">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#FFCB05]">{t.now}</p>
           <h2 className="mt-3 font-serif text-3xl">{status.reviewing?t.reviewing:labels[status.status]??status.status}</h2>
           {status.queuePosition!==null?<div className="mt-5 grid grid-cols-2 gap-4">
@@ -100,7 +100,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           {status.statusPageText?<div className="mt-4 border-t border-white/20 pt-3 text-sm leading-relaxed">{language==="es"?<p className="mb-1 text-xs text-white/75">{t.original}</p>:null}<p>{status.statusPageText}</p></div>:null}
         </section>
       </div>
-      <section className="mt-6 rounded-3xl border border-[#00274C]/15 bg-white p-6 sm:p-8 print:hidden">
+      <section className="premium-card mt-6 p-6 sm:p-8 print:hidden">
         <h2 className="font-serif text-2xl">{t.timeline}</h2>
         <ol className="mt-6">
           {status.timeline.map((item,i)=><li key={item.status} aria-current={item.state==="current"?"step":undefined} className="relative flex min-h-20 gap-4 pb-5 last:min-h-0 last:pb-0">
@@ -110,7 +110,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           </li>)}
         </ol>
       </section>
-      {status.status==="completed"||status.avs?<section className="mt-6 rounded-3xl border border-[#00274C]/15 bg-white p-6 sm:p-8 print:mt-0 print:border-0 print:p-0">
+      {status.status==="completed"||status.avs?<section className="premium-card premium-document mt-6 p-6 sm:p-8 print:mt-0 print:border-0 print:p-0">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl">{t.summary}</h2>{status.avs?<span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{t.approved}</span>:null}</div>
         {status.avs?<>
           <p className="mt-2 text-sm text-[#00274C]/70">{status.name} · {status.checkInCode}{status.summaryApprovedAt?" · "+date(status.summaryApprovedAt):""}</p>
@@ -127,3 +127,4 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
     </>}
   </main>;
 }
+

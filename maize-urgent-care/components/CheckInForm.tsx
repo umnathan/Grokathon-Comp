@@ -136,27 +136,27 @@ export function CheckInForm() {
   }
 
   return (
-    <main lang={language} className="mx-auto min-h-screen w-full max-w-4xl px-5 py-8 sm:px-8 lg:px-10 lg:py-12 text-[#00274C]">
-      <div className="flex flex-wrap items-center justify-between gap-4"><p className="text-xs font-semibold tracking-[0.18em]">MAIZE URGENT CARE</p><Link href="/" className="text-sm font-semibold underline underline-offset-4">{tr("← Home")}</Link><LanguageSwitch language={language} onChange={chooseLanguage}/></div>
+    <main lang={language} className="premium-form mx-auto min-h-screen w-full max-w-4xl px-5 py-8 sm:px-8 lg:px-10 lg:py-12 text-[#00274C]">
+      <div className="flex flex-wrap items-center justify-between gap-4"><Link href="/" className="text-sm font-semibold underline underline-offset-4">{tr("← Home")}</Link><LanguageSwitch language={language} onChange={chooseLanguage}/></div>
       <h1 className="mt-3 font-serif text-3xl sm:text-4xl">{tr("Check in")}</h1>
       <p className="mt-2 text-sm text-[#00274C]/70">
         {language==="es"?`Paso ${step+1} de 4. Esto no es un diagnóstico. En una emergencia, llama al 911.`:`Step ${step+1} of 4. This is not a diagnosis. If this is an emergency call 911.`}
       </p>
       <p className="mt-3 rounded-xl bg-[#FFCB05]/25 px-3 py-2 text-xs font-medium">{tr("Hackathon demo — use fictional patient details only. Do not enter real insurance or personal information.")}</p>
-      <ol className="mt-5 grid grid-cols-4 gap-2 text-xs" aria-label={tr("Check-in progress")}>
+      <ol className="mt-6 grid grid-cols-4 gap-2 text-xs" aria-label={tr("Check-in progress")}>
         {["Your details", "Symptoms", "Body map", "Review"].map((label, index) => (
-          <li key={label} aria-current={index === step ? "step" : undefined} className={`rounded-lg px-2 py-2 text-center ${index === step ? "bg-[#00274C] font-semibold text-white" : index < step ? "bg-[#FFCB05] font-medium" : "bg-white text-[#00274C]/70"}`}>{index + 1}. {tr(label)}</li>
+          <li key={label} aria-current={index === step ? "step" : undefined} className={`rounded-xl px-2 py-2 text-center ${index === step ? "bg-[#00274C] font-semibold text-white shadow-sm" : index < step ? "bg-[#FFCB05] font-medium" : "bg-white text-[#00274C]/70"}`}><span className="hidden sm:inline">{index + 1}. </span>{tr(label)}</li>
         ))}
       </ol>
       <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#00274C]/10">
         <div
-          className="h-full bg-[#FFCB05]"
+          className="premium-progress h-full bg-[#FFCB05]"
           style={{ width: `${((step + 1) / 4) * 100}%` }}
         />
       </div>
 
       {step === 0 ? (
-        <section className="mt-8 grid gap-4 rounded-3xl bg-white p-5 sm:grid-cols-2 sm:p-8">
+        <section className="premium-card premium-stage mt-8 grid gap-4 p-5 sm:grid-cols-2 sm:p-8">
           <fieldset className="sm:col-span-2">
             <legend className="text-sm font-semibold">{tr("Who are you checking in?")}</legend>
             <div className="mt-2 grid grid-cols-2 gap-3">
@@ -233,7 +233,7 @@ export function CheckInForm() {
       ) : null}
 
       {step === 1 ? (
-        <section className="mt-8 space-y-6 rounded-3xl bg-white p-5 sm:p-8">
+        <section className="premium-card premium-stage mt-8 space-y-6 p-5 sm:p-8">
           <label className="block text-sm font-semibold">
             {tr("Reason for the visit")}
             <textarea
@@ -247,7 +247,7 @@ export function CheckInForm() {
           <div>
             <p className="text-sm font-semibold">{tr("What symptoms are you experiencing?")}</p>
             <p className="mt-1 text-xs text-[#00274C]/70">{tr("Select all that apply, choose Other, or select No additional symptoms if you already explained everything.")}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {SYMPTOMS.map((item) => {
                 const active = symptoms.includes(item);
                 return (
@@ -256,7 +256,7 @@ export function CheckInForm() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => toggleSymptom(item)}
-                    className={`rounded-full border px-3 py-2 text-sm ${
+                    className={`premium-symptom border text-sm ${
                       active
                         ? "border-[#00274C] bg-[#FFCB05] font-semibold"
                         : "border-[#00274C]/20 bg-white"
@@ -304,14 +304,14 @@ export function CheckInForm() {
       {step === 2 ? (
         <section className="mt-8">
           <p className="mb-3 text-sm text-[#00274C]/80">{tr("Rotate the model and tap a region, or choose a precise location from the list. Select general symptoms if there is no specific location.")}</p>
-          <div className="rounded-3xl bg-white p-4">
+          <div className="premium-card premium-stage p-4">
             <BodyMap view={view} selected={bodyArea} onSelect={setBodyArea} onViewChange={setView} language={language} />
           </div>
         </section>
       ) : null}
 
       {step === 3 ? (
-        <section className="mt-8 space-y-4 rounded-3xl bg-white p-5 sm:p-8">
+        <section className="premium-card premium-stage mt-8 space-y-4 p-5 sm:p-8">
           <h2 className="font-serif text-2xl">{tr("Review your check-in")}</h2>
           <p className="text-sm text-[#00274C]/70">{tr("Make sure the fictional information is correct before sending it to the clinic.")}</p>
           <div className="rounded-xl border border-[#00274C]/15 p-4">
@@ -339,9 +339,9 @@ export function CheckInForm() {
         </section>
       ) : null}
 
-      {error ? <p role="alert" className="mt-4 text-sm font-semibold text-[#8C2F00]">{tr(error)}</p> : null}
+      {error ? <p role="alert" className="premium-toast mt-4 border-l-4 border-l-[#8C2F00] text-sm font-semibold text-[#8C2F00]">{tr(error)}</p> : null}
 
-      <div className="mt-8 flex gap-3 sm:ml-auto sm:max-w-md">
+      <div className="premium-sticky mt-8 flex gap-3 sm:ml-auto sm:max-w-md">
         {step > 0 ? (
           <button
             type="button"
@@ -428,3 +428,4 @@ function Field({
     </label>
   );
 }
+

@@ -25,7 +25,7 @@ export function PatientActions({id,code,status,language,onChanged,feedbackSubmit
    finally{setPending(false);}
  }
  if(!active&&status!=="completed"&&!message)return null;
- return <section className="mt-6 rounded-3xl border border-[#00274C]/15 bg-white p-5 sm:p-7 print:hidden">
+ return <section className="premium-card mt-6 p-5 sm:p-7 print:hidden">
    {active?<><h2 className="font-serif text-2xl">{es?"¿Necesitas ayuda?":"Need help while waiting?"}</h2>
    <p className="mt-2 text-sm">{es?"Si tus síntomas empeoran, avisa directamente al personal. En una emergencia, llama al 911.":"If symptoms worsen, tell clinic staff directly. In an emergency, call 911."}</p>
    <div className="mt-4 flex flex-wrap gap-2"><button type="button" disabled={pending} onClick={()=>setOpen("worsening")} className={button+" border-amber-600 text-amber-900"}>{es?"Mis síntomas empeoraron":"My symptoms have worsened"}</button>
@@ -34,6 +34,7 @@ export function PatientActions({id,code,status,language,onChanged,feedbackSubmit
    {open==="cancel"?<div className="mt-4 rounded-xl bg-slate-100 p-4"><p className="text-sm">{es?"¿Cancelar tu registro? Perderás tu lugar en la fila. Si necesitas atención, habla con el personal antes de salir.":"Cancel your check-in? You will lose your queue position. If you need care, speak with staff before leaving."}</p><button type="button" disabled={pending} onClick={()=>void send("cancel")} className={button+" mt-3 bg-white"}>{es?"Confirmar cancelación":"Confirm cancellation"}</button> <button type="button" disabled={pending} onClick={()=>setOpen(null)} className={button}>{es?"Seguir esperando":"Keep waiting"}</button></div>:null}</>:null}
    {status==="completed"?<><h2 className="font-serif text-2xl">{es?"Tu opinión importa":"How was your visit?"}</h2>{sent||feedbackSubmitted?<p className="mt-3 text-sm text-emerald-800">{es?"Gracias por compartir tu opinión.":"Thanks for sharing your feedback."}</p>:<><p className="mt-2 text-sm">{es?"Califica tu experiencia de 1 a 5.":"Rate your experience from 1 to 5."}</p>{(es?["Experiencia general","Tiempo de espera","Comunicación"]:["Overall experience","Waiting time","Communication"]).map((label,i)=><fieldset key={i} className="mt-4"><legend className="text-sm font-semibold">{label}</legend><div className="mt-2 flex gap-2">{[1,2,3,4,5].map(n=><button key={n} type="button" aria-pressed={ratings[i]===n} aria-label={label+" "+n+" / 5"} onClick={()=>setRatings(old=>old.map((v,j)=>j===i?n:v))} className={button+" min-w-10 "+(ratings[i]===n?"bg-[#FFCB05]":"")}>{n}</button>)}</div></fieldset>)}<button type="button" disabled={pending||ratings.includes(0)} onClick={()=>void send("feedback",{overall:ratings[0],wait:ratings[1],communication:ratings[2]})} className={button+" mt-5 bg-[#00274C] text-white hover:text-[#00274C]"}>{es?"Enviar opinión":"Submit feedback"}</button></>}</>:null}
    {pending?<p role="status" className="mt-3 text-sm">{es?"Enviando…":"Sending…"}</p>:null}
-   {message?<p role="status" className={"mt-3 text-sm font-medium "+(failed?"text-red-800":"text-emerald-800")}>{message}</p>:null}
+   {message?<p role="status" className={"premium-toast mt-4 border-l-4 text-sm font-medium "+(failed?"border-l-red-700 text-red-800":"border-l-emerald-600 text-emerald-800")}>{message}</p>:null}
  </section>;
 }
+
