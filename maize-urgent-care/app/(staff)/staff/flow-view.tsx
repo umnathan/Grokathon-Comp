@@ -8,7 +8,7 @@ import type { FlowPlan } from "@/lib/flow";
 import { useStaffLocation } from "./staff-location";
 import { EsiBadge } from "./ui";
 
-export function FlowView({ embedded = false }: { embedded?: boolean }) {
+export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: boolean; refreshKey?: number }) {
   const { location } = useStaffLocation();
   const [plan, setPlan] = useState<FlowPlan | null>(null);
   const [failed, setFailed] = useState(false);
@@ -28,7 +28,7 @@ export function FlowView({ embedded = false }: { embedded?: boolean }) {
     void load();
     const timer = setInterval(() => void load(), 5000);
     return () => { ignore = true; clearInterval(timer); };
-  }, [location]);
+  }, [location, refreshKey]);
 
   return (
     <div>

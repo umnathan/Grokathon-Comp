@@ -46,6 +46,35 @@ export function StaffBoard() {
   const [reloadToken, setReloadToken] = useState(0);
   const [flow, setFlow] = useState<FlowPlan | null>(null);
   const [mode, setModeState] = useState<"board" | "flow">("board");
+  const seenIds = useRef<Set<string> | null>(null);
+  const [arrivals, setArrivals] = useState<BoardPatient[]>([]);
+  const [newIds, setNewIds] = useState<Set<string>>(new Set());
+
+  // A patient who submits the check-in form pops up here, and the flow plan re-optimizes right away.
+  useEffect(() => {
+    if (!board) return;
+    const ids = board.patients.map((p) => p.id);
+    if (seenIds.current === null) {
+      seenIds.current = new Set(ids);
+      return;
+    }
+    const fresh = board.patients.filter((p) => !seenIds.current!.has(p.id));
+    if (!fresh.length) {
+      // Keep toasts current as triage fills in ESI.
+      setArrivals((current) => current.map((a) => board.patients.find((p) => p.id === a.id) ?? a));
+      return;
+    }
+    for (const p of fresh) seenIds.current.add(p.id);
+    setArrivals((current) => [...fresh, ...current].slice(0, 4));
+    setNewIds((current) => new Set([...current, ...fresh.map((p) => p.id)]));
+    setReloadToken((value) => value + 1);
+  }, [board]);
+
+  useEffect(() => {
+    if (!arrivals.length) return;
+    const timer = setTimeout(() => setArrivals((current) => current.slice(0, -1)), 30000);
+    return () => clearTimeout(timer);
+  }, [arrivals]);
 
   useEffect(() => {
     try {
@@ -244,7 +273,7 @@ export function StaffBoard() {
       } catch {}
     }
     void load();
-    const timer = setInterval(() => void load(), 5000);
+    const timer = setInterval(() => void load(), 4000);
     return () => { ignore = true; clearInterval(timer); };
   }, [reloadToken]);
 
@@ -319,17 +348,42 @@ export function StaffBoard() {
     </div>
   );
 
+  const toasts = arrivals.length ? (
+    <div className="fixed right-4 top-28 z-40 w-[22rem] max-w-[calc(100vw-2rem)] space-y-2" aria-live="polite" aria-label="New check-ins">
+      {arrivals.map((p) => (
+        <div key={p.id} className="rounded-2xl border-2 border-[#ffcb05] bg-white p-4 shadow-xl">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#00274c]/60">🆕 New check-in · {p.locationName}</p>
+            <button type="button" aria-label={`Dismiss ${p.name}`} onClick={() => setArrivals((c) => c.filter((a) => a.id !== p.id))} className="cursor-pointer text-[#00274c]/50 hover:text-[#00274c]">✕</button>
+          </div>
+          <p className="mt-1 flex flex-wrap items-center gap-2 font-semibold">
+            {p.name.replace(/\s*\(synthetic\)/i, "")} {p.esiLevel ? <EsiBadge level={p.esiLevel} /> : <span className="text-xs font-normal text-[#00274c]/60">Grok is triaging…</span>} <PainPill score={painScore(p.symptoms)} />
+          </p>
+          <p className="mt-1 text-sm text-[#00274c]/80">{symptomSummary(p.symptoms, 80)}</p>
+          {p.unacknowledgedRedFlags.length ? <p className="mt-1 text-xs font-semibold text-red-700">🚩 {p.unacknowledgedRedFlags.join(", ")}</p> : null}
+          <p className="mt-1 text-xs text-[#00274c]/60">Added to the flow plan{etaById.get(p.id) ? ` · #${etaById.get(p.id)!.place} in line, called in ~${etaById.get(p.id)!.eta} min` : ""}.</p>
+          <div className="mt-3 flex gap-2">
+            <Link href={`/staff/patients/${p.id}#intake`} className="rounded-full bg-[#00274c] px-3 py-1.5 text-xs font-semibold text-[#ffcb05]">View intake form</Link>
+            <button type="button" onClick={() => setMode("flow")} className="cursor-pointer rounded-full border border-[#00274c]/25 px-3 py-1.5 text-xs font-semibold">See flow plan</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  ) : null;
+
   if (mode === "flow") {
     return (
       <div>
+        {toasts}
         {header}
-        <div className="mt-2"><FlowView embedded /></div>
+        <div className="mt-2"><FlowView embedded refreshKey={reloadToken} /></div>
       </div>
     );
   }
 
   return (
     <div>
+      {toasts}
       {header}
 
       <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -396,6 +450,7 @@ export function StaffBoard() {
                 <PatientCard
                   key={patient.id}
                   plannedEta={etaById.get(patient.id) ?? null}
+                  isNew={newIds.has(patient.id)}
                   patient={patient}
                   boardTime={boardTime}
                   onViewVisit={saveBoardPosition}
@@ -462,6 +517,7 @@ function groupPatients(patients: BoardPatient[]): { group: QueueGroup; patients:
 }
 
 function PatientCard({
+  isNew,
   plannedEta,
   patient,
   boardTime,
@@ -479,6 +535,7 @@ function PatientCard({
   onComplete,
   onLeft,
 }: {
+  isNew: boolean;
   plannedEta: { eta: number; place: number; doctor: string } | null;
   patient: BoardPatient;
   boardTime: number;
@@ -530,6 +587,7 @@ function PatientCard({
           <div className="flex flex-wrap items-center gap-2">
             <Link href={`/staff/patients/${patient.id}`} onClick={onViewVisit} className="break-words text-base font-semibold hover:underline">{patient.name}</Link>
             <EsiBadge level={patient.esiLevel} />
+            {isNew ? <span className="animate-pulse rounded-full bg-[#ffcb05] px-2 py-0.5 text-xs font-bold motion-reduce:animate-none">NEW</span> : null}
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold">{statusLabel(patient.status)}</span>
             <PainPill score={pain} />
             {patient.awaitingReply ? <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-900">✉ Message waiting</span> : null}
