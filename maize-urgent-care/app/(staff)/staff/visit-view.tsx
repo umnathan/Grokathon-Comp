@@ -42,6 +42,17 @@ export function VisitDetail({ patientId }: { patientId: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const loadedPatientId = detail?.patient.id;
+
+  useEffect(() => {
+    if (!loadedPatientId || window.location.hash !== "#staff-messages") return;
+    const frame = requestAnimationFrame(() => {
+      const heading = document.getElementById("staff-messages");
+      heading?.scrollIntoView({ block: "start" });
+      heading?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loadedPatientId]);
 
   useEffect(() => {
     let ignore = false;
@@ -81,7 +92,6 @@ export function VisitDetail({ patientId }: { patientId: string }) {
       if (!response.ok || ignore) return;
       const record = (await response.json()) as VisitJson;
       setVisit(record);
-      if (record.avsDraft) setDraft(record.avsDraft);
     }
     void loadVisitRecord();
     const timer = setInterval(() => void loadVisitRecord(), 3000);
@@ -171,6 +181,7 @@ export function VisitDetail({ patientId }: { patientId: string }) {
       {visit ? (
         <AvsPanel
           visit={visit}
+          events={detail.events}
           draft={draft}
           note={note}
           pending={pending}
@@ -446,6 +457,7 @@ function VisitActions({
 
 function AvsPanel({
   visit,
+  events,
   draft,
   note,
   pending,
@@ -455,6 +467,7 @@ function AvsPanel({
   onDecide,
 }: {
   visit: VisitJson;
+  events: StaffEventJson[];
   draft: string;
   note: string;
   pending: string | null;
@@ -477,6 +490,7 @@ function AvsPanel({
       <p className="mt-1 text-sm text-[#00274c]/70">
         This is not a diagnosis. If this is an emergency call 911.
       </p>
+      <DischargeProgress events={events} visit={visit} />
       {visit.avsApprovedAt ? (
         <p className="mt-3 text-sm leading-relaxed">{visit.avsFinal}</p>
       ) : visit.avsDraft ? (
@@ -558,6 +572,36 @@ function AvsPanel({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function DischargeProgress({ events, visit }: { events: StaffEventJson[]; visit: VisitJson }) {
+  const requested = events.find((event) => event.type === "visit.completed");
+  const drafted = events.findLast((event) => event.type === "avs.drafted");
+  const published = events.findLast((event) => event.type === "avs.approved");
+  const hasPublished = Boolean(visit.avsApprovedAt || published);
+  const hasDraft = Boolean(visit.avsDraft || drafted || hasPublished);
+  const draftSource = drafted?.actor === "grok_comp_bot_2" ? "Grok · Discharge"
+    : drafted?.actor === "system" ? "App fallback"
+    : drafted?.actor === "staff" ? "Staff" : "Source unavailable";
+  const steps = [
+    { label: "Draft requested", date: requested?.occurredAt, complete: Boolean(requested || hasDraft), note: "On visit completion" },
+    { label: "Draft ready", date: drafted?.occurredAt, complete: hasDraft, note: hasDraft ? draftSource : "Awaiting draft" },
+    { label: "Published to patient", date: visit.avsApprovedAt ?? published?.occurredAt, complete: hasPublished, note: hasPublished ? "Approved by staff" : "Requires staff approval" },
+  ];
+  return (
+    <ol aria-label="Discharge workflow status" className="mt-3 grid gap-2 rounded-xl bg-slate-50 p-2 sm:grid-cols-3">
+      {steps.map(({ label, date, complete, note }) => (
+        <li key={label} className="min-w-0 rounded-lg border border-[#00274c]/10 bg-white px-3 py-2">
+          <p className="text-xs font-semibold">{label}</p>
+          <p className={`mt-1 text-xs ${complete ? "font-medium text-[#00274c]" : "text-[#00274c]/70"}`}>
+            {complete ? <><span aria-hidden="true">✓ </span><span className="sr-only">Complete. </span></> : null}
+            {note}
+          </p>
+          {date ? <time className="mt-1 block text-xs text-[#00274c]/70" dateTime={date}>{formatWhen(date)} ET</time> : null}
+        </li>
+      ))}
+    </ol>
   );
 }
 

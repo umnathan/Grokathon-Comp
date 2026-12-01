@@ -65,16 +65,18 @@ export function FlowView() {
 
               <dl className="mt-4 grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
                 <div className="rounded-xl bg-[#00274c] p-3 text-white"><dt className="text-xs text-[#ffcb05]">Less weighted waiting</dt><dd className="text-2xl font-semibold">{clinic.predicted.weightedSavedPct != null ? `${Math.max(0, clinic.predicted.weightedSavedPct)}%` : "—"}</dd></div>
-                <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-[#00274c]/65">Average wait · optimized</dt><dd className="text-2xl font-semibold">{clinic.predicted.avgWaitMin ?? "—"}{clinic.predicted.avgWaitMin != null ? " min" : ""}</dd></div>
-                <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-[#00274c]/65">Average wait · first-come</dt><dd className="text-2xl font-semibold">{clinic.predicted.firstComeAvgWaitMin ?? "—"}{clinic.predicted.firstComeAvgWaitMin != null ? " min" : ""}</dd></div>
+                <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-[#00274c]/65">Projected wait · optimized</dt><dd className="text-2xl font-semibold">{clinic.predicted.avgWaitMin ?? "—"}{clinic.predicted.avgWaitMin != null ? " min" : ""}</dd></div>
+                <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-[#00274c]/65">Projected wait · first-come</dt><dd className="text-2xl font-semibold">{clinic.predicted.firstComeAvgWaitMin ?? "—"}{clinic.predicted.firstComeAvgWaitMin != null ? " min" : ""}</dd></div>
                 <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-[#00274c]/65">Plans compared</dt><dd className="text-2xl font-semibold">{clinic.search.plansEvaluated.toLocaleString()}</dd>
                   <dd className="text-[11px] text-[#00274c]/60">{clinic.search.method === "exhaustive" ? "every possible order (exact)" : clinic.search.method === "local_search" ? "local search from 4 starting plans" : "nothing to reorder"} · {clinic.search.ms} ms</dd></div>
               </dl>
+              {clinic.order.length < clinic.waitingCount ? <p className="mt-2 text-xs">Plan covers {clinic.order.length} of {clinic.waitingCount} waiting visits.{clinic.waitingForMatchingDoctor ? ` ${clinic.waitingForMatchingDoctor} waiting for a matching doctor.` : ""}</p> : null}
 
               {clinic.next ? (
                 <div className="mt-4 rounded-xl border border-[#ffcb05] bg-[#ffcb05]/10 p-4">
                   <p className="text-xs font-bold uppercase tracking-wide text-[#00274c]/70">Next call and why</p>
-                  <p className="mt-1 font-semibold">{clinic.next.name} → {clinic.next.roomName} with {clinic.next.doctorName}{clinic.next.etaMin ? ` in ~${clinic.next.etaMin} min` : " now"}</p>
+                  <p className="mt-1 font-semibold">{clinic.next.name} → {clinic.next.roomName} with {clinic.next.doctorName}</p>
+                  {clinic.next.holdReason ? <p className="mt-1 text-sm">{clinic.next.holdReason}.</p> : null}
                   <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
                     {clinic.next.reasons.map((reason) => <li key={reason}>{reason}</li>)}
                     {clinic.next.runnerUp ? <li>Runner-up {clinic.next.runnerUp.name}: {clinic.next.runnerUp.why}.</li> : null}
@@ -94,10 +96,10 @@ export function FlowView() {
                         <span className="absolute inset-y-0 left-0 rounded-l bg-slate-300" style={{ width: `${Math.min(100, (call.waitedMin / (maxEta + 60)) * 100)}%` }} />
                         <span className="absolute inset-y-0 rounded-r bg-[#00274c]" style={{ left: `${Math.min(100, (call.waitedMin / (maxEta + 60)) * 100)}%`, width: `${Math.max(1, (call.etaMin / (maxEta + 60)) * 100)}%` }} />
                       </span>
-                      <span className="text-xs text-[#00274c]/75">{call.etaMin ? `in ~${call.etaMin} min` : "now"} · {call.doctorName.replace(" (synthetic)", "")}{call.doctorMatches ? "" : " ⚠"}</span>
+                      <span className="text-xs text-[#00274c]/75">{call.etaMin ? `in ~${call.etaMin} min` : "now"} · {call.doctorName.replace(" (synthetic)", "")}</span>
                     </li>
                   ))}
-                  <li className="pl-11 pt-1 text-[11px] text-[#00274c]/60"><span className="mr-1 inline-block h-2 w-3 rounded-sm bg-slate-300 align-middle" /> already waited <span className="ml-3 mr-1 inline-block h-2 w-3 rounded-sm bg-[#00274c] align-middle" /> predicted additional wait · ⚠ doctor outside care focus</li>
+                  <li className="pl-11 pt-1 text-[11px] text-[#00274c]/60"><span className="mr-1 inline-block h-2 w-3 rounded-sm bg-slate-300 align-middle" /> already waited <span className="ml-3 mr-1 inline-block h-2 w-3 rounded-sm bg-[#00274c] align-middle" /> predicted additional wait</li>
                 </ol>
               ) : null}
             </section>
@@ -110,7 +112,7 @@ export function FlowView() {
           <summary className="cursor-pointer font-semibold">How the optimizer decides</summary>
           <div className="mt-3 space-y-3 text-[#00274c]/85">
             <p><span className="font-semibold">Hard rules first.</span> Unacknowledged red flags and ESI 1–2 are locked at the front in safety order. Only ESI 3–5 are ever reordered, and call-next on the server re-checks these rules.</p>
-            <p><span className="font-semibold">Each candidate order is simulated.</span> Patients take the doctor who can finish them soonest (a care-focus mismatch adds {plan.policy.mismatchExtraMinutes} min) and the earliest free room ({plan.policy.roomTurnoverMinutes} min turnover). Visit lengths are medians from the last 7 days by ESI.</p>
+            <p><span className="font-semibold">Each candidate order is simulated.</span> Patients are assigned to a doctor who matches their care focus and the earliest free room ({plan.policy.roomTurnoverMinutes} min turnover). Visit lengths are medians from the last 7 days by ESI.</p>
             <p><span className="font-semibold">Cost of a plan</span> = Σ urgency weight × total wait (ESI 3 ×2, ESI 4 ×1.3, ESI 5 ×1) + {plan.policy.promisePenalty} × minutes past the quoted estimate + {plan.policy.starvationPenalty} × minutes past double it, so no one is starved to improve the average.</p>
             <p><span className="font-semibold">Search.</span> Up to {plan.policy.exhaustiveLimit} flexible patients: every order is tried, so the plan is exactly the best. Above that: four starting orders (priority, longest wait, shortest visit, ESI) are each improved by moving one patient at a time until nothing helps. The math decides; the text above explains it, and every change in the plan is written to the audit log.</p>
           </div>

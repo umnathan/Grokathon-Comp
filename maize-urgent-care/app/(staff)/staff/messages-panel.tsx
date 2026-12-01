@@ -75,7 +75,7 @@ export function MessagesPanel({ patientId }: { patientId: string }) {
   return (
     <section className="mt-6 rounded-2xl border border-[#00274c]/15 bg-white p-5" aria-labelledby="staff-messages">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="staff-messages" className="text-lg font-semibold">Patient messages</h2>
+        <h2 id="staff-messages" tabIndex={-1} className="scroll-mt-28 text-lg font-semibold">Patient messages</h2>
         {awaitingReply ? (
           <span className="rounded-full bg-[#ffcb05] px-3 py-1 text-xs font-semibold">Needs a reply</span>
         ) : messages.length ? (

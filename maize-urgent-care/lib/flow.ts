@@ -19,6 +19,7 @@ import { prisma } from "@/lib/db";
 import { appendEvent } from "@/lib/events";
 import { MAIZE_LOCATIONS, findMaizeLocation, type LocationId } from "@/lib/locations";
 import { asStringArray, unacknowledgedFlags } from "@/lib/staff/boardOrder";
+import { requiredCareFocus } from "@/lib/careFocus";
 
 /* ------------------------------------------------------------ Policy */
 
@@ -26,7 +27,6 @@ export const POLICY = {
   esiWeight: { 3: 60, 4: 35, 5: 20 } as Record<number, number>,
   agingPerMinute: 0.5,
   overduePenalty: 15,
-  mismatchExtraMinutes: 10,
   roomTurnoverMinutes: 5,
   defaultVisitMinutes: { 1: 60, 2: 50, 3: 40, 4: 25, 5: 20 } as Record<number, number>,
   balanceThresholdMinutes: 15,
@@ -60,7 +60,6 @@ export type PlannedCall = {
   etaMin: number;
   doctorId: string;
   doctorName: string;
-  doctorMatches: boolean;
   roomId: string;
   roomName: string;
   score: ScoreBreakdown;
@@ -72,8 +71,10 @@ export type ClinicFlow = {
   name: string;
   doctorsOnDuty: number;
   roomsInService: number;
+  waitingCount: number;
+  waitingForMatchingDoctor: number;
   order: PlannedCall[];
-  next: (PlannedCall & { callableNow: boolean; reasons: string[]; runnerUp: { name: string; score: number; why: string } | null }) | null;
+  next: (PlannedCall & { callableNow: boolean; holdReason: string | null; reasons: string[]; runnerUp: { name: string; score: number; why: string } | null }) | null;
   predicted: { avgWaitMin: number | null; firstComeAvgWaitMin: number | null; savedMin: number | null; weightedSavedPct: number | null };
   search: SearchStats;
   newArrivalWaitMin: number | null;
@@ -106,9 +107,13 @@ export function scorePatient(p: Pick<WaitingPatient, "esi" | "waitedMin" | "esti
 
 /**
  * List scheduling: patients are called in the given order. Each goes to the
- * doctor who can finish them soonest (a care-focus mismatch makes the visit
- * longer) and the earliest free room.
+ * matching physician who can finish them soonest and the earliest free room.
  */
+function matchesFocus(doctor: Doctor, patient: WaitingPatient) {
+  const focus = requiredCareFocus(patient.focus);
+  return focus !== null && doctor.focuses.includes(focus);
+}
+
 function schedule(order: WaitingPatient[], doctorsIn: Doctor[], roomsIn: Room[], visitMinutes: (esi: number) => number): PlannedCall[] {
   const doctors = doctorsIn.map((d) => ({ ...d }));
   const rooms = roomsIn.map((r) => ({ ...r }));
@@ -116,29 +121,29 @@ function schedule(order: WaitingPatient[], doctorsIn: Doctor[], roomsIn: Room[],
   if (!doctors.length || !rooms.length) return calls;
   for (const patient of order) {
     const room = rooms.reduce((a, b) => (b.freeAt < a.freeAt ? b : a));
-    let best: { doctor: Doctor; start: number; end: number; matches: boolean } | null = null;
+    let best: { doctor: Doctor; start: number; end: number } | null = null;
     for (const doctor of doctors) {
-      const matches = doctor.focuses.includes(patient.focus);
+      if (!matchesFocus(doctor, patient)) continue;
       const start = Math.max(doctor.freeAt, room.freeAt);
-      const end = start + visitMinutes(patient.esi) + (matches ? 0 : POLICY.mismatchExtraMinutes);
-      if (!best || end < best.end || (end === best.end && start < best.start)) best = { doctor, start, end, matches };
+      const end = start + visitMinutes(patient.esi);
+      if (!best || end < best.end || (end === best.end && start < best.start)) best = { doctor, start, end };
     }
+    if (!best) continue;
     calls.push({
       patientId: patient.id,
       name: patient.name,
       esi: patient.esi,
       waitedMin: patient.waitedMin,
-      etaMin: Math.round(best!.start),
-      doctorId: best!.doctor.id,
-      doctorName: best!.doctor.name,
-      doctorMatches: best!.matches,
+      etaMin: Math.ceil(best.start),
+      doctorId: best.doctor.id,
+      doctorName: best.doctor.name,
       roomId: room.id,
       roomName: room.name,
-      score: scorePatient(patient, best!.start),
+      score: scorePatient(patient, best.start),
       blockedByFlag: patient.openFlags.length > 0,
     });
-    best!.doctor.freeAt = best!.end;
-    room.freeAt = best!.end + POLICY.roomTurnoverMinutes;
+    best.doctor.freeAt = best.end;
+    room.freeAt = best.end + POLICY.roomTurnoverMinutes;
   }
   return calls;
 }
@@ -174,6 +179,12 @@ function* permutations<T>(items: T[]): Generator<T[]> {
 
 export type SearchStats = { method: "exhaustive" | "local_search" | "trivial"; plansEvaluated: number; flexiblePatients: number; lockedPatients: number; ms: number };
 
+function lockedPriority(waiting: WaitingPatient[]) {
+  return waiting
+    .filter((patient) => patient.openFlags.length > 0 || patient.esi <= 2)
+    .sort((a, b) => Number(b.openFlags.length > 0) - Number(a.openFlags.length > 0) || a.esi - b.esi || b.waitedMin - a.waitedMin);
+}
+
 /**
  * Finds the call order with the lowest objective. Safety-locked patients
  * (unacknowledged red flags, ESI 1–2) stay first in safety order; only ESI 3–5
@@ -184,9 +195,7 @@ export type SearchStats = { method: "exhaustive" | "local_search" | "trivial"; p
 function optimize(waiting: WaitingPatient[], doctors: Doctor[], rooms: Room[], visitMinutes: (esi: number) => number) {
   const started = Date.now();
   const byId = new Map(waiting.map((p) => [p.id, p]));
-  const locked = waiting
-    .filter((p) => p.openFlags.length > 0 || p.esi <= 2)
-    .sort((a, b) => Number(b.openFlags.length > 0) - Number(a.openFlags.length > 0) || a.esi - b.esi || b.waitedMin - a.waitedMin);
+  const locked = lockedPriority(waiting);
   const flexible = waiting.filter((p) => !locked.includes(p));
   let evaluated = 0;
   const cost = (seq: WaitingPatient[]) => {
@@ -245,11 +254,8 @@ function optimize(waiting: WaitingPatient[], doctors: Doctor[], rooms: Room[], v
 }
 
 function firstComeOrder(waiting: WaitingPatient[]) {
-  return [...waiting].sort((a, b) =>
-    Number(b.openFlags.length > 0) - Number(a.openFlags.length > 0) ||
-    Number(b.esi <= 2) - Number(a.esi <= 2) ||
-    (a.esi <= 2 && b.esi <= 2 ? a.esi - b.esi : 0) ||
-    b.waitedMin - a.waitedMin);
+  const locked = lockedPriority(waiting);
+  return [...locked, ...waiting.filter((patient) => !locked.includes(patient)).sort((a, b) => b.waitedMin - a.waitedMin)];
 }
 
 function averages(calls: PlannedCall[]) {
@@ -263,7 +269,6 @@ function averages(calls: PlannedCall[]) {
 function explain(
   next: PlannedCall,
   result: ReturnType<typeof optimize>,
-  matchingDoctorExists: boolean,
 ) {
   const reasons: string[] = [];
   const s = next.score;
@@ -278,11 +283,7 @@ function explain(
   if (!s.hardPriority) {
     reasons.push(`Priority ${s.total} = urgency ${s.urgency} (ESI ${next.esi}) + ${s.waited} for ${next.waitedMin + next.etaMin} min waited${s.overdue ? ` + ${s.overdue} because the quoted estimate has passed` : ""}.`);
   }
-  reasons.push(next.doctorMatches
-    ? `${next.doctorName} matches this patient's care focus${next.etaMin > 0 ? ` and is free in about ${next.etaMin} min` : " and is free now"}.`
-    : matchingDoctorExists
-      ? `${next.doctorName} doesn't match the care focus, but the matching doctor is busy long enough that this finishes sooner overall.`
-      : `No doctor here matches the care focus, so ${next.doctorName} takes the visit (planned ${POLICY.mismatchExtraMinutes} min longer).`);
+  reasons.push(`${next.doctorName} matches this patient's care focus.`);
   reasons.push(`${next.roomName} is the earliest room to be ready.`);
 
   // Counterfactual: what if the runner-up were called first instead?
@@ -386,18 +387,28 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
       return { id: r.id, name: r.name, freeAt };
     });
 
-    const result = optimize(waiting, doctors, clinicRooms, visitMinutes);
-    const firstComeCalls = schedule(firstComeOrder(waiting), doctors, clinicRooms, visitMinutes);
-    const withArrival = [...waiting, { id: "phantom", name: "New arrival", esi: 4, waitedMin: 0, estimateMin: 30, focus: "general", openFlags: [] }];
-    const phantomCalls = optimize(withArrival, doctors, clinicRooms, visitMinutes).calls;
+    const unmatched = new Set(waiting.filter((patient) => !doctors.some((doctor) => matchesFocus(doctor, patient))).map((patient) => patient.id));
+    const priority = lockedPriority(waiting);
+    const blockingIndex = priority.findIndex((patient) => unmatched.has(patient.id));
+    const eligible = blockingIndex < 0 ? waiting.filter((patient) => !unmatched.has(patient.id)) : priority.slice(0, blockingIndex);
+    const result = optimize(eligible, doctors, clinicRooms, visitMinutes);
+    const firstComeCalls = schedule(firstComeOrder(eligible), doctors, clinicRooms, visitMinutes);
+    const arrival = { id: "phantom", name: "New arrival", esi: 4, waitedMin: 0, estimateMin: 30, focus: "general", openFlags: [] };
+    const phantomCalls = blockingIndex < 0 && doctors.some((doctor) => matchesFocus(doctor, arrival))
+      ? optimize([...eligible, arrival], doctors, clinicRooms, visitMinutes).calls
+      : [];
     const avg = averages(result.calls);
     const firstComeAvg = averages(firstComeCalls);
     const firstComeCost = objective(firstComeCalls, result.byId);
 
     const first = result.calls[0] ?? null;
-    const matchingDoctorExists = first ? doctors.some((d) => d.focuses.includes(waiting.find((w) => w.id === first.patientId)?.focus ?? "general")) : false;
+    const roomReady = first && clinicRooms.some((room) => room.id === first.roomId && room.freeAt === 0);
+    const doctorReady = first && doctors.some((doctor) => doctor.id === first.doctorId && doctor.status === "available");
+    const holdReason = first?.blockedByFlag ? "Acknowledge the red flag first"
+      : !roomReady && !doctorReady ? "Waiting for a room and a matching doctor"
+      : !roomReady ? "Waiting for a room" : !doctorReady ? "Waiting for a matching doctor" : null;
     const next = first
-      ? { ...first, callableNow: first.etaMin === 0 && !first.blockedByFlag && doctors.some((d) => d.id === first.doctorId && d.freeAt === 0) && clinicRooms.some((r) => r.id === first.roomId && r.freeAt === 0), ...explain(first, result, matchingDoctorExists) }
+      ? { ...first, callableNow: holdReason === null, holdReason, ...explain(first, result) }
       : null;
 
     const savedMin = avg != null && firstComeAvg != null ? firstComeAvg - avg : null;
@@ -406,7 +417,8 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
       ? `No one is waiting at ${location.name.en}.`
       : !doctors.length || !clinicRooms.length
         ? `${location.name.en} has ${waiting.length} waiting but ${!doctors.length ? "no doctor on duty" : "no room in service"}.`
-        : `Next: ${next!.name} → ${next!.roomName} with ${next!.doctorName}${next!.etaMin ? ` in ~${next!.etaMin} min` : " now"}. ${
+        : !next ? (priority[blockingIndex]?.openFlags.length ? "Acknowledge the red flag first. Waiting for a matching doctor." : "Waiting for a matching doctor.")
+        : `Next: ${next.name} → ${next.roomName} with ${next.doctorName}${next.holdReason ? ` · ${next.holdReason.toLowerCase()}` : " now"}. ${
             weightedSavedPct && weightedSavedPct > 0
               ? `Best of ${result.stats.plansEvaluated.toLocaleString()} plans: ${weightedSavedPct}% less weighted waiting than first-come${savedMin && savedMin > 0 ? ` (~${savedMin} min lower average wait)` : ""}.`
               : result.stats.flexiblePatients > 1 ? `Checked ${result.stats.plansEvaluated.toLocaleString()} plans; first-come order is already the best here.` : "Nothing to reorder yet."
@@ -417,13 +429,15 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
       name: location.name.en,
       doctorsOnDuty: doctors.length,
       roomsInService: clinicRooms.length,
+      waitingCount: waiting.length,
+      waitingForMatchingDoctor: unmatched.size,
       order: result.calls,
       next,
       predicted: { avgWaitMin: avg, firstComeAvgWaitMin: firstComeAvg, savedMin, weightedSavedPct },
       search: result.stats,
       newArrivalWaitMin: phantomCalls.find((c) => c.patientId === "phantom")?.etaMin ?? null,
       summary,
-      signature: next ? `${next.patientId}:${next.roomId}:${next.doctorId}` : "idle",
+      signature: next ? `${next.patientId}:${next.roomId}:${next.doctorId}` : waiting.length ? "waiting-for-capacity" : "idle",
     };
   });
 

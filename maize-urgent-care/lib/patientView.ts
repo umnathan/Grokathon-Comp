@@ -154,10 +154,11 @@ export async function liveWaitEstimate() {
   const plan = await computeFlowPlan().catch(() => null);
   const locations = summarizeLocationQueues(queue).map((row) => {
     const predicted = plan?.clinics.find((clinic) => clinic.locationId === row.locationId)?.newArrivalWaitMin;
-    return predicted == null ? row : { ...row, waitMin: predicted, waitMax: predicted };
+    return { ...row, walkInWaitMin: predicted ?? null, ...(predicted == null ? {} : { waitMin: predicted, waitMax: predicted }) };
   });
   return {
     queueCount: queue.length,
+    generatedAt: plan?.generatedAt ?? new Date().toISOString(),
     waitEstimateMin: locations.some((row) => row.waitMin != null) ? Math.min(...locations.flatMap((row) => (row.waitMin == null ? [] : [row.waitMin]))) : waitEstimateMin,
     locations,
   };

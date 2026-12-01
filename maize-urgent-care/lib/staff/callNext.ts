@@ -10,7 +10,7 @@ import {
 } from "@/lib/staff/http";
 import { recordEvent } from "@/lib/staff/recordEvent";
 import { DEFAULT_LOCATION, type LocationId } from "@/lib/locations";
-import { CARE_FOCUS, isCareFocus, type CareFocus } from "@/lib/careFocus";
+import { CARE_FOCUS, requiredCareFocus, type CareFocus } from "@/lib/careFocus";
 import { staffLocationOrCentral } from "@/lib/staff/location";
 
 export type CallNextResult = {
@@ -214,11 +214,11 @@ async function planCallNext(
   if (!patient) {
     throw new ApiError(409, "no_patient_waiting", "No patient is waiting. Call next was not applied.");
   }
-  if (patient.careFocus !== null && !isCareFocus(patient.careFocus)) {
+  const requiredFocus = requiredCareFocus(patient.careFocus);
+  if (!requiredFocus) {
     throw new ApiError(409, "invalid_care_focus", "Review this visit’s demo care focus before calling.");
   }
-  const careFocus = patient.careFocus;
-  const requiredFocus = careFocus ?? "general";
+  const careFocus = patient.careFocus === null ? null : requiredFocus;
 
   const rooms = await prisma.room.findMany({ where: { locationId, status: "available" } });
   rooms.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
