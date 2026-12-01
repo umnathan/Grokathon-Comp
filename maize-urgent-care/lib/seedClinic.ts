@@ -146,6 +146,7 @@ export async function seedClinic(): Promise<{
     await prisma.patient.create({
       data: {
         id: patient.id,
+        locationId: patient.id === PAT_SYN_JORDAN ? "west" : patient.id === PAT_SYN_SAM || patient.id === PAT_SYN_RILEY ? "east" : "central",
         name: patient.name,
         age: patient.age,
         symptoms: patient.symptoms,

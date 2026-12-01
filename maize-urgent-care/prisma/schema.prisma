@@ -96,6 +96,7 @@ enum MsgChannel {
 
 model Patient {
   id                     String        @id @default(cuid())
+  locationId             String        @default("central")
   name                   String
   age                    Int?
   symptoms               String
@@ -133,6 +134,8 @@ model Patient {
   tasks                  Task[]
   events                 Event[]
   messages               Message[]
+
+  @@index([locationId, status])
 }
 
 model RedFlagAcknowledgement {

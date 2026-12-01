@@ -138,6 +138,7 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         </Link>
       </p>
       <h1 className="mt-3 text-2xl font-semibold">{patient.name}</h1>
+      {patient.locationName ? <p className="mt-1 text-sm">{patient.locationName}</p> : null}
       <p className="mt-2 text-sm text-[#00274c]/75">
         Red flags and ESI stay on the live board. This page starts, completes, and closes the visit.
         The summary stays hidden from the patient until it is approved. Refreshes every 3 seconds.

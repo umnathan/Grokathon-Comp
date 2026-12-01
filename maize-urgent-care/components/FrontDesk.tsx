@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { MAIZE_LOCATIONS, type LocationWait } from "@/lib/locations";
 import { LanguageSwitch, usePatientLanguage } from "./PatientLanguage";
 
-type Wait = { queueCount: number; waitEstimateMin: number | null };
+type Wait = { locations: LocationWait[] };
 type VisitLink = { id: string; name: string; status: string };
 
 export function FrontDesk() {
@@ -12,6 +13,7 @@ export function FrontDesk() {
   const [savedVisit,setSavedVisit]=useState<string|null>(null);
   useEffect(()=>{try{setSavedVisit(sessionStorage.getItem("maize-last-visit"));}catch{}},[]);
   const [wait, setWait] = useState<Wait | null>(null);
+  const [waitUnavailable, setWaitUnavailable] = useState(false);
   const [visits, setVisits] = useState<VisitLink[]>([]);
 
   useEffect(() => {
@@ -19,11 +21,14 @@ export function FrontDesk() {
     async function load() {
       try {
         const response = await fetch("/api/wait-estimate", { cache: "no-store" });
-        if (!response.ok) return;
+        if (!response.ok) throw new Error("Could not load wait estimates.");
         const body = (await response.json()) as Wait;
-        if (!cancelled) setWait(body);
+        if (!cancelled) {
+          setWait(body);
+          setWaitUnavailable(false);
+        }
       } catch {
-        /* The desk still works if the estimate is briefly unreachable. */
+        if (!cancelled) setWaitUnavailable(true);
       }
     }
     async function loadVisits() {
@@ -48,28 +53,16 @@ export function FrontDesk() {
     };
   }, []);
 
-  const minutes = wait?.waitEstimateMin;
-  const line =
-    wait == null
-      ? tr("Checking the board…")
-      : wait.queueCount === 0
-        ? tr("No one is waiting right now.")
-        : minutes === 0
-          ? tr("The next opening is immediate.")
-          : minutes == null
-            ? language==="es"?`Hay ${wait.queueCount} ${wait.queueCount===1?"persona":"personas"} delante.`:`${wait.queueCount} ${wait.queueCount === 1 ? "person is" : "people are"} ahead.`
-            : language==="es"?`Aproximadamente ${minutes} min para la próxima consulta.`:`About ${minutes} min for the next opening.`;
+  const es = language === "es";
 
   return (
     <main lang={language} className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2"><span className="premium-live-dot"/><span className="text-xs font-bold uppercase tracking-[0.18em]">{language==="es"?"Clínica abierta":"Clinic open"}</span></div>
+        <p className="text-xs font-bold uppercase tracking-[0.18em]">{es ? "Clínicas ficticias" : "Fictional clinics"}</p>
         <LanguageSwitch language={language} onChange={chooseLanguage}/>
       </header>
 
-      <div className="mt-10 grid items-center gap-8 lg:grid-cols-[1.05fr_.95fr] lg:gap-12">
-      <section>
-        <span className="inline-flex rounded-full border border-[#00274C]/15 bg-white px-3 py-1.5 text-xs font-bold uppercase tracking-[.12em]">{tr("Urgent care")}</span>
+      <section className="mt-8">
         <h1 className="mt-5 max-w-xl font-serif text-4xl leading-[1.05] sm:text-5xl lg:text-6xl text-[#00274C]">
           {tr("Get care. Skip the paperwork.")}
         </h1>
@@ -78,18 +71,42 @@ export function FrontDesk() {
         </p>
       </section>
 
-      <section className="premium-navy px-6 py-7 sm:p-8" aria-live="polite">
-        <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold tracking-[0.16em] text-[#FFCB05]">{tr("LIVE WAIT")}</p><span className="rounded-full border border-white/20 px-3 py-1 text-xs text-white/80">{language==="es"?"Se actualiza solo":"Updates automatically"}</span></div>
-        {wait==null?<div className="mt-8 space-y-3" aria-label={tr("Checking the board…")}><div className="premium-skeleton h-9 w-4/5"/><div className="premium-skeleton h-4 w-2/5"/></div>:<p className="mt-5 font-serif text-3xl leading-tight text-white">{line}</p>}
-        {wait && wait.queueCount > 0 ? (
-          <p className="mt-3 text-sm text-white/70">
-            {language==="es"?`${wait.queueCount} ${wait.queueCount===1?"persona":"personas"} en espera.`:`${wait.queueCount} ${wait.queueCount===1?"person":"people"} currently in line.`}
-          </p>
-        ) : null}
+      <section className="mt-8" aria-labelledby="maize-locations">
+        <h2 id="maize-locations" className="font-serif text-3xl">{es ? "Elige una clínica" : "Choose a location"}</h2>
+        <p className="mt-2 max-w-2xl text-sm text-[#00274C]/80">
+          {es ? "Las estimaciones corresponden a las personas que ya esperan. Tu espera puede variar según la urgencia." : "Estimates reflect people already in the queue. Your wait may vary based on urgency."}
+        </p>
+        {waitUnavailable ? <p role="status" className="mt-3 text-sm">{es ? "No se pudo actualizar la fila. Mostramos los últimos datos disponibles." : "The queue couldn’t refresh. Any figures shown are from the last update."}</p> : null}
+        <ul className="mt-4 grid gap-4 md:grid-cols-3">
+          {MAIZE_LOCATIONS.map((location) => {
+            const queue = wait?.locations.find((entry) => entry.locationId === location.id);
+            const range = queue?.waitMin == null ? null : queue.waitMin === queue.waitMax ? queue.waitMin : `${queue.waitMin}–${queue.waitMax}`;
+            return (
+              <li key={location.id} className="premium-navy flex flex-col p-5 sm:p-6">
+                <h3 className="font-serif text-2xl">{location.name[language]}</h3>
+                <p className="mt-1 text-sm text-white/80">{es ? "Horario diario de demostración" : "Daily demo hours"} · {location.hours[language]}</p>
+                <div className="my-5 border-t border-white/20 pt-4">
+                  {!queue ? (
+                    waitUnavailable ? <p>{es ? "Fila no disponible" : "Queue unavailable"}</p> : <p className="premium-skeleton h-6 w-3/4"><span className="sr-only">{tr("Checking the board…")}</span></p>
+                  ) : (
+                    <>
+                      <p className="text-sm font-semibold text-white">{es ? `${queue.queueCount} ${queue.queueCount === 1 ? "persona" : "personas"} en espera` : `${queue.queueCount} ${queue.queueCount === 1 ? "person" : "people"} waiting`}</p>
+                      {queue.queueCount > 0 ? (
+                        <p className="mt-2 text-sm text-white/80">
+                          {range == null ? (es ? "Aún no hay estimaciones" : "Estimates pending") : <><strong className="text-lg text-[#FFCB05]">{range} min</strong> · {es ? "estimaciones actuales en la fila" : "current queue estimates"}</>}
+                        </p>
+                      ) : <p className="mt-2 text-sm text-white/80">{es ? "La fila está vacía" : "Queue is empty"}</p>}
+                    </>
+                  )}
+                </div>
+                <Link href={`/check-in?location=${location.id}`} className="premium-primary mt-auto" aria-label={es ? `Registrarse en ${location.name.es}` : `Check in at ${location.name.en}`}>
+                  {tr("Start check-in →")}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       </section>
-      </div>
-
-      <Link href="/check-in" className="premium-primary mt-8 w-full text-lg sm:w-fit sm:min-w-72">{tr("Start check-in →")}</Link>
 
       {savedVisit?<section className="premium-card mt-5 flex flex-wrap items-center justify-between gap-4 p-5">
         <div><h2 className="font-semibold">{language==="es"?"Continuar tu visita":"Resume your visit"}</h2><p className="text-sm text-[#00274C]/70">{language==="es"?"Abre la visita guardada en esta pestaña.":"Reopen the visit saved in this tab."}</p></div>

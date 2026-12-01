@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
+import { findMaizeLocation } from "@/lib/locations";
 import {
   type BoardPatient,
   type BoardResponse,
@@ -46,6 +47,7 @@ export function toBoardPatient(
   const redFlags = rank.redFlags;
   return {
     queuePosition,
+    locationName: findMaizeLocation(row.locationId)?.name.en,
     queueGroup: queueGroup(rank),
     id: row.id,
     visitId: row.visit?.id ?? null,

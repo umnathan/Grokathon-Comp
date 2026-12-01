@@ -374,6 +374,7 @@ function PatientCard({
             Queue {patient.queuePosition}
           </p>
           <h3 className="mt-1 text-xl font-semibold">{patient.name}</h3>
+          {patient.locationName ? <p className="mt-1 text-sm">{patient.locationName}</p> : null}
           <p className="mt-1 text-sm text-[#00274c]/80">
             {patient.age != null ? `Age ${patient.age} · ` : ""}
             {statusLabel(patient.status)} · Arrived {formatWhen(patient.arrivedAt)} ET

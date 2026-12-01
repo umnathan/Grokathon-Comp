@@ -6,6 +6,7 @@ import Link from "next/link";
 import { LanguageSwitch, usePatientLanguage, bodyRegionLabel } from "./PatientLanguage";
 
 import { BodyMap } from "@/components/BodyMap";
+import { DEFAULT_LOCATION, findMaizeLocation, MAIZE_LOCATIONS, type LocationId } from "@/lib/locations";
 
 const SYMPTOMS = [
   "Cough",
@@ -56,10 +57,11 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   return message ? <span id={id + "-error"} className="mt-2 block text-sm font-medium text-[#8C2F00]">{message}</span> : null;
 }
 
-export function CheckInForm() {
+export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLocation?: LocationId }) {
   const router = useRouter();
   const { language, chooseLanguage, tr } = usePatientLanguage();
   const [step, setStep] = useState(0);
+  const [locationId, setLocationId] = useState(initialLocation);
   const [name, setName] = useState("");
   const [checkInFor, setCheckInFor] = useState<"self" | "dependent">("self");
   const [caregiverRelationship, setCaregiverRelationship] = useState("");
@@ -160,6 +162,7 @@ export function CheckInForm() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          locationId,
           name,
           dob,
           phone,
@@ -216,6 +219,15 @@ export function CheckInForm() {
 
       {step === 0 ? (
         <section className="premium-card premium-stage mt-8 grid gap-4 p-5 sm:grid-cols-2 sm:p-8">
+          <label className="block text-sm font-semibold sm:col-span-2">
+            {es ? "Clínica de demostración" : "Demo clinic location"}
+            <select value={locationId} onChange={(event) => {
+              const selected = findMaizeLocation(event.target.value);
+              if (selected) setLocationId(selected.id);
+            }} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+              {MAIZE_LOCATIONS.map((location) => <option key={location.id} value={location.id}>{location.name[language]}</option>)}
+            </select>
+          </label>
           <fieldset className="sm:col-span-2">
             <legend className="text-sm font-semibold">{tr("Who are you checking in?")}</legend>
             <div className="mt-2 grid grid-cols-2 gap-3">
@@ -386,6 +398,7 @@ export function CheckInForm() {
           <p className="text-sm text-[#00274C]/70">{tr("Make sure the fictional information is correct before sending it to the clinic.")}</p>
           <div className="rounded-xl border border-[#00274C]/15 p-4">
             <div className="flex justify-between"><h3 className="font-semibold">{tr("Patient details")}</h3><button type="button" disabled={pending} aria-label={tr("Edit") + ": " + tr("Patient details")} onClick={()=>editStep(0)} className="cursor-pointer text-sm font-semibold underline">{tr("Edit")}</button></div>
+            <p className="mt-2 text-sm font-medium">{findMaizeLocation(locationId)?.name[language]}</p>
             <p className="mt-2 break-words text-sm">{name} · {dob}</p><p className="text-sm">{phone}{checkInFor==="dependent"?" · "+(language==="es"?"cuidador":"caregiver")+" ("+tr(caregiverRelationship)+")":""}</p>
             {emergencyName?<p className="mt-2 text-sm break-words">{es?"Contacto de emergencia":"Emergency contact"}: {emergencyName} · {emergencyPhone}{emergencyRelationship?" · "+emergencyRelationship:""}</p>:null}
             {preferredPharmacy?<p className="mt-2 text-sm break-words">{es?"Farmacia preferida":"Preferred pharmacy"}: {preferredPharmacy}</p>:null}
