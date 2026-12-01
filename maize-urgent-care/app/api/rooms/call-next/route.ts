@@ -1,16 +1,12 @@
-import { StaffError, rejectIfBot, callNext } from "@/lib/staffOps";
+import { callNext } from "@/lib/staff/callNext";
+import { handle, json, readOptionalJson } from "@/lib/staff/http";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request) {
-  try {
-    rejectIfBot(req);
-    
-    const result = await callNext();
-    return Response.json(result);
-  } catch (error) {
-    if (error instanceof StaffError) return Response.json(error.body, { status: error.status });
-    console.error(error);
-    return Response.json({ error: "server_error", message: "Staff action failed." }, { status: 500 });
-  }
+export function POST(req: Request): Promise<Response> {
+  return handle(async () => {
+    const body = await readOptionalJson(req);
+    const outcome = await callNext({ req, body });
+    return json({ ...outcome.result, replayed: outcome.replayed });
+  });
 }

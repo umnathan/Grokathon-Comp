@@ -1,17 +1,16 @@
-import { StaffError, rejectIfBot, approveTask } from "@/lib/staffOps";
+import { handle, json, readOptionalJson } from "@/lib/staff/http";
+import { approveTask } from "@/lib/staff/tasks";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
-  try {
-    rejectIfBot(req);
+export function POST(
+  req: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  return handle(async () => {
     const { id } = await context.params;
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const result = await approveTask(id, String(body.note ?? ""), String(body.decidedBy ?? "Front desk (synthetic)"));
-    return Response.json(result);
-  } catch (error) {
-    if (error instanceof StaffError) return Response.json(error.body, { status: error.status });
-    console.error(error);
-    return Response.json({ error: "server_error", message: "Staff action failed." }, { status: 500 });
-  }
+    const body = await readOptionalJson(req);
+    const outcome = await approveTask({ req, taskId: id, body });
+    return json({ ...outcome.result, replayed: outcome.replayed });
+  });
 }

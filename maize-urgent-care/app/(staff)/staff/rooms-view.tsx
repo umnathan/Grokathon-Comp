@@ -107,6 +107,23 @@ export function RoomsView() {
     }
   }
 
+  async function callNextPatient() {
+    const key = "call-next";
+    setPending(key);
+    setActionError(null);
+    try {
+      await sendJson("/api/rooms/call-next", "POST", {});
+      reload();
+    } catch (error) {
+      setActionError({
+        key,
+        message: error instanceof Error ? error.message : "Call next was not applied.",
+      });
+    } finally {
+      setPending(null);
+    }
+  }
+
   async function markAvailable(room: RoomJson) {
     const key = `available:${room.id}`;
     setPending(key);
@@ -129,9 +146,22 @@ export function RoomsView() {
       <h1 className="text-2xl font-semibold">Rooms</h1>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#00274c]/80">
         Mark a room down when it cannot take a patient, and mark it available when
-        it is ready again. A cleaning room can also be marked available. This
-        refreshes every 3 seconds.
+        it is ready again. A cleaning room can also be marked available. Call next
+        uses the free room with the lowest name. This refreshes every 3 seconds.
       </p>
+      <button
+        type="button"
+        className={`${blueButton} mt-4`}
+        disabled={pending === "call-next"}
+        onClick={() => void callNextPatient()}
+      >
+        {pending === "call-next" ? "Calling…" : "Call next"}
+      </button>
+      {actionError?.key === "call-next" ? (
+        <p className="mt-2 text-sm" role="alert">
+          {actionError.message}
+        </p>
+      ) : null}
 
       <form
         className="mt-6 flex flex-wrap items-end gap-3"

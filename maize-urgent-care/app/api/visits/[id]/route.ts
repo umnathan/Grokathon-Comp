@@ -1,26 +1,29 @@
-import { StaffError, editDraft, getVisit, rejectIfBot } from "@/lib/staffOps";
+import { handle, json, readJson } from "@/lib/staff/http";
+import { ApiError } from "@/lib/staff/http";
+import { editAvsDraft, loadVisit } from "@/lib/staff/visits";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
-  try {
+export function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  return handle(async () => {
     const { id } = await context.params;
-    return Response.json(await getVisit(id));
-  } catch (error) {
-    if (error instanceof StaffError) return Response.json(error.body, { status: error.status });
-    throw error;
-  }
+    const visit = await loadVisit(id);
+    if (!visit) throw new ApiError(404, "not_found", `Visit ${id} was not found.`);
+    return json(visit);
+  });
 }
 
-export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
-  try {
-    rejectIfBot(req);
+export function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  return handle(async () => {
     const { id } = await context.params;
-    const body = (await req.json()) as { avs_draft?: string; avsDraft?: string };
-    return Response.json(await editDraft(id, body.avs_draft ?? body.avsDraft ?? ""));
-  } catch (error) {
-    if (error instanceof StaffError) return Response.json(error.body, { status: error.status });
-    console.error(error);
-    return Response.json({ error: "server_error", message: "Could not save the draft." }, { status: 500 });
-  }
+    const body = await readJson(req);
+    const outcome = await editAvsDraft({ req, visitId: id, body });
+    return json({ ...outcome.result, replayed: outcome.replayed });
+  });
 }

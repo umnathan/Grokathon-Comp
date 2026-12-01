@@ -1,81 +1,56 @@
 import { GrokAuthError, requireGrokBot } from "@/lib/auth";
-import {
-  applyFollowUpReply,
-  applyVisitCompleted,
-  DischargeError,
-  parseVisitCompleted,
-  type DischargeTaskInput,
-} from "@/lib/discharge";
+import { dischargeHttpBody, runDischargeCallback } from "@/lib/discharge";
 import { idempotencyKeysDisagree, keyFromRequest } from "@/lib/idempotency";
+import { ApiError, handle, json } from "@/lib/staff/http";
 import { readSignedJson, WebhookSignatureError } from "@/lib/webhooks";
 
 export const dynamic = "force-dynamic";
 
-function asTasks(value: unknown): DischargeTaskInput[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value as DischargeTaskInput[];
-}
-
-export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
-  const { id } = await context.params;
-  let body: Record<string, unknown>;
-  try {
-    body = await readSignedJson(req, "GROKBOT_DISCHARGE_WEBHOOK_URL");
-  } catch (error) {
-    if (error instanceof WebhookSignatureError) {
-      return Response.json({ error: error.message }, { status: error.status });
+export function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  return handle(async () => {
+    try {
+      const auth = requireGrokBot(req);
+      if (auth.workflow !== "discharge") {
+        throw new ApiError(401, "unauthorized", "x-grokbot must be discharge.");
+      }
+    } catch (error) {
+      if (error instanceof GrokAuthError) {
+        throw new ApiError(401, "unauthorized", error.message);
+      }
+      throw error;
     }
-    return Response.json({ error: "Expected JSON." }, { status: 400 });
-  }
 
-  try {
-    const auth = requireGrokBot(req);
-    if (auth.workflow !== "discharge") {
-      return Response.json({ error: "x-grokbot must be discharge." }, { status: 400 });
+    const { id } = await context.params;
+    let body: Record<string, unknown>;
+    try {
+      body = await readSignedJson(req, "GROKBOT_DISCHARGE_WEBHOOK_URL");
+    } catch (error) {
+      if (error instanceof WebhookSignatureError) {
+        throw new ApiError(error.status, "unauthorized", error.message);
+      }
+      throw new ApiError(400, "invalid_body", "Expected JSON.");
     }
     const headerKey = keyFromRequest(req);
     if (!headerKey) {
-      return Response.json({ error: "Idempotency-Key header is required." }, { status: 400 });
+      throw new ApiError(400, "invalid_body", "Idempotency-Key header is required.");
     }
     const bodyKey = typeof body.idempotency_key === "string" ? body.idempotency_key : null;
     if (idempotencyKeysDisagree(headerKey, bodyKey)) {
-      return Response.json(
-        { error: "Body idempotency_key does not match the Idempotency-Key header." },
-        { status: 400 },
+      throw new ApiError(
+        400,
+        "idempotency_key_mismatch",
+        "idempotency_key does not match the Idempotency-Key header.",
       );
     }
 
-    if (body.event === "followup.reply") {
-      const gettingWorse = body.getting_worse === true;
-      const reply =
-        typeof body.reply_body === "string"
-          ? body.reply_body
-          : typeof body.body === "string"
-            ? body.body
-            : "";
-      const result = await applyFollowUpReply({
-        patientId: id,
-        idempotencyKey: headerKey,
-        gettingWorse,
-        body: reply,
-        messageId: typeof body.message_id === "string" ? body.message_id : null,
-        statusPageText: typeof body.status_page_text === "string" ? body.status_page_text : null,
-        tasks: asTasks(body.tasks),
-        actor: "grok_comp_bot_2",
-      });
-      return Response.json(result);
-    }
-
-    const result = await applyVisitCompleted(id, headerKey, parseVisitCompleted(body), "grok_comp_bot_2");
-    return Response.json(result);
-  } catch (error) {
-    if (error instanceof GrokAuthError) {
-      return Response.json({ error: error.message }, { status: error.status });
-    }
-    if (error instanceof DischargeError) {
-      return Response.json({ error: error.message }, { status: error.status });
-    }
-    console.error(error);
-    return Response.json({ error: "Discharge callback failed." }, { status: 500 });
-  }
+    const result = await runDischargeCallback({
+      patientId: id,
+      idempotencyKey: headerKey,
+      body,
+    });
+    return json(dischargeHttpBody(result));
+  });
 }

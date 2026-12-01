@@ -1,17 +1,16 @@
-import { StaffError, rejectIfBot, markLeft } from "@/lib/staffOps";
+import { handle, json, readJson } from "@/lib/staff/http";
+import { markLeft } from "@/lib/staff/visitFlow";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
-  try {
-    rejectIfBot(req);
+export function POST(
+  req: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  return handle(async () => {
     const { id } = await context.params;
-    const body = (await req.json()) as Record<string, unknown>;
-    const result = await markLeft(id, String(body.leftReason ?? body.left_reason ?? "walked_out"));
-    return Response.json(result);
-  } catch (error) {
-    if (error instanceof StaffError) return Response.json(error.body, { status: error.status });
-    console.error(error);
-    return Response.json({ error: "server_error", message: "Staff action failed." }, { status: 500 });
-  }
+    const body = await readJson(req);
+    const outcome = await markLeft({ req, patientId: id, body });
+    return json({ ...outcome.result, replayed: outcome.replayed });
+  });
 }

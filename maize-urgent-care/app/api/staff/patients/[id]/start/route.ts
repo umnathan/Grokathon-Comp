@@ -1,16 +1,16 @@
-import { StaffError, rejectIfBot, startVisit } from "@/lib/staffOps";
+import { handle, json, readOptionalJson } from "@/lib/staff/http";
+import { startVisit } from "@/lib/staff/visitFlow";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
-  try {
-    rejectIfBot(req);
+export function POST(
+  req: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  return handle(async () => {
     const { id } = await context.params;
-    const result = await startVisit(id);
-    return Response.json(result);
-  } catch (error) {
-    if (error instanceof StaffError) return Response.json(error.body, { status: error.status });
-    console.error(error);
-    return Response.json({ error: "server_error", message: "Staff action failed." }, { status: 500 });
-  }
+    const body = await readOptionalJson(req);
+    const outcome = await startVisit({ req, patientId: id, body });
+    return json({ ...outcome.result, replayed: outcome.replayed });
+  });
 }

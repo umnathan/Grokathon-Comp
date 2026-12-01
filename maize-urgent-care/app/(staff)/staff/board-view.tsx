@@ -15,6 +15,8 @@ const blueButton =
   "rounded-full bg-[#00274c] px-4 py-2 text-sm font-semibold text-[#ffcb05] disabled:opacity-60";
 const ackButton =
   "rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#00274c] disabled:opacity-60";
+const outlineButton =
+  "rounded-full border border-[#00274c] bg-white px-4 py-2 text-sm font-semibold text-[#00274c] disabled:opacity-60";
 
 const ESI_OPTIONS = [1, 2, 3, 4, 5] as const;
 
@@ -27,8 +29,8 @@ export function StaffBoard() {
   const [actionError, setActionError] = useState<{ key: string; message: string } | null>(
     null,
   );
+  const [leftReasons, setLeftReasons] = useState<Record<string, string>>({});
   const [reloadToken, setReloadToken] = useState(0);
-  const [leftReason, setLeftReason] = useState("walked_out");
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
@@ -116,16 +118,16 @@ export function StaffBoard() {
     }
   }
 
-  async function runAction(key: string, path: string, body?: unknown) {
+  async function runAction(key: string, url: string, body: unknown) {
     setPending(key);
     setActionError(null);
     try {
-      await sendJson(path, "POST", body ?? {});
+      await sendJson(url, "POST", body);
       reload();
     } catch (error) {
       setActionError({
         key,
-        message: error instanceof Error ? error.message : "That did not work.",
+        message: error instanceof Error ? error.message : "That action did not apply.",
       });
     } finally {
       setPending(null);
@@ -163,21 +165,24 @@ export function StaffBoard() {
         Saved on each red-flag acknowledgement.
       </p>
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
+      <div className="mt-4 flex flex-wrap items-center gap-3">
         <button
           type="button"
           className={blueButton}
           disabled={pending === "call-next"}
-          onClick={() => void runAction("call-next", "/api/rooms/call-next")}
+          onClick={() => void runAction("call-next", "/api/rooms/call-next", {})}
         >
           {pending === "call-next" ? "Calling…" : "Call next"}
         </button>
-        {actionError?.key === "call-next" ? (
-          <p className="text-sm" role="alert">
-            {actionError.message}
-          </p>
-        ) : null}
+        <p className="text-sm text-[#00274c]/70">
+          Lowest ESI, then earliest arrival. An unacknowledged red flag that ranks first blocks the call.
+        </p>
       </div>
+      {actionError?.key === "call-next" ? (
+        <p className="mt-2 text-sm" role="alert">
+          {actionError.message}
+        </p>
+      ) : null}
 
       {loadError ? (
         <p className="mt-4 rounded-xl border border-[#00274c]/20 bg-white px-4 py-3 text-sm" role="alert">
@@ -211,15 +216,23 @@ export function StaffBoard() {
                   actionError={actionError}
                   onAcknowledge={(flag) => void acknowledge(patient, flag)}
                   onSaveEsi={() => void saveEsi(patient)}
-                  leftReason={leftReason}
-                  onLeftReason={setLeftReason}
-                  onStart={() => void runAction(`start:${patient.id}`, `/api/staff/patients/${patient.id}/start`)}
+                  leftReason={leftReasons[patient.id] ?? "walked_out"}
+                  onLeftReason={(value) =>
+                    setLeftReasons((current) => ({ ...current, [patient.id]: value }))
+                  }
+                  onStart={() =>
+                    void runAction(`start:${patient.id}`, `/api/staff/patients/${patient.id}/start`, {})
+                  }
                   onComplete={() =>
-                    void runAction(`complete:${patient.id}`, `/api/staff/patients/${patient.id}/complete`)
+                    void runAction(
+                      `complete:${patient.id}`,
+                      `/api/staff/patients/${patient.id}/complete`,
+                      {},
+                    )
                   }
                   onLeft={() =>
                     void runAction(`left:${patient.id}`, `/api/staff/patients/${patient.id}/left`, {
-                      leftReason,
+                      leftReason: leftReasons[patient.id] ?? "walked_out",
                     })
                   }
                 />
@@ -389,7 +402,7 @@ function PatientCard({
         </p>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="mt-4 flex flex-wrap items-end gap-3">
         {patient.status === "called" ? (
           <button type="button" className={blueButton} disabled={cardPending} onClick={onStart}>
             {pending === `start:${patient.id}` ? "Starting…" : "Start visit"}
@@ -400,22 +413,34 @@ function PatientCard({
             {pending === `complete:${patient.id}` ? "Completing…" : "Complete visit"}
           </button>
         ) : null}
-        <label className="text-sm">
-          Mark left
-          <select
-            className={`${fieldClass} ml-2`}
-            value={leftReason}
-            onChange={(event) => onLeftReason(event.target.value)}
+        {["checked_in", "triaging", "waiting", "called", "escalated", "in_progress"].includes(
+          patient.status,
+        ) ? (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onLeft();
+            }}
           >
-            <option value="walked_out">walked out</option>
-            <option value="no_show">no show</option>
-            <option value="cancelled">cancelled</option>
-            <option value="other">other</option>
-          </select>
-        </label>
-        <button type="button" className={ackButton} disabled={cardPending} onClick={onLeft}>
-          {pending === `left:${patient.id}` ? "Updating…" : "Mark left"}
-        </button>
+            <label className="text-sm font-medium">
+              Mark left
+              <select
+                className={`${fieldClass} mt-1 block`}
+                value={leftReason}
+                onChange={(event) => onLeftReason(event.target.value)}
+              >
+                <option value="walked_out">Walked out</option>
+                <option value="no_show">No-show</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <button type="submit" className={outlineButton} disabled={cardPending}>
+              {pending === `left:${patient.id}` ? "Saving…" : "Mark left"}
+            </button>
+          </form>
+        ) : null}
       </div>
       {actionError?.key === `start:${patient.id}` ||
       actionError?.key === `complete:${patient.id}` ||
