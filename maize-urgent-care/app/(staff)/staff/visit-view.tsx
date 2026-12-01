@@ -183,6 +183,12 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         <Fact label="Checked in by" value={intakeData.check_in_for==="dependent"?"Caregiver · "+String(intakeData.caregiver_relationship ?? "relationship not provided"):intakeData.check_in_for==="self"?"Patient":"Not recorded"} />
         <Fact label="Insurance (demo)" value={coverageLabels[String(intakeData.insurance_coverage)] ?? "Not provided"} />
         {typeof intakeData.insurance_plan==="string" && planLabels[intakeData.insurance_plan] ? <Fact label="Plan type (demo)" value={planLabels[intakeData.insurance_plan]} /> : null}
+        {typeof intakeData.insurance_member_id==="string" ? <Fact label="Member ID (demo)" value={intakeData.insurance_member_id} /> : null}
+        {typeof intakeData.insurance_group_id==="string" ? <Fact label="Group number (demo)" value={intakeData.insurance_group_id} /> : null}
+        {typeof intakeData.symptom_onset==="string" ? <Fact label="Symptom onset" value={intakeData.symptom_onset} /> : null}
+        {typeof intakeData.allergies==="string" ? <Fact label="Reported allergies" value={intakeData.allergies} wide /> : null}
+        {typeof intakeData.medications==="string" ? <Fact label="Reported medications" value={intakeData.medications} wide /> : null}
+        {typeof intakeData.medical_history==="string" ? <Fact label="Reported medical history" value={intakeData.medical_history} wide /> : null}
         <Fact label="Age" value={patient.age == null ? "Not given" : String(patient.age)} />
         <Fact label="Arrived" value={`${formatWhen(patient.arrivedAt)} ET`} />
         <Fact
