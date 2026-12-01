@@ -713,7 +713,7 @@ The patient reply is `POST /api/patients/:id/follow-up-reply` (shared route). Th
 ```json
 {
   "event": "followup.reply",
-  "idempotency_key": "followup.reply:pat_syn_alex",
+  "idempotency_key": "followup.reply:pat_syn_alex:worse",
   "callback_url": "https://maize-urgent-care.example/api/patients/pat_syn_alex/discharge",
   "patient_id": "pat_syn_alex",
   "getting_worse": true,
@@ -721,7 +721,9 @@ The patient reply is `POST /api/patients/:id/follow-up-reply` (shared route). Th
 }
 ```
 
-The callback, or the fallback, sets `Visit.gettingWorse` to true and writes `followup.reply`. If the next outbound message would change care, it inserts `escalate_beyond_notify` and does not send that message. A reply of "about the same" sets nothing else.
+`occurred_at` is not required on `followup.reply`. The inbound idempotency key is `followup.reply:{patient_id}:worse` or `followup.reply:{patient_id}:same`. The unsuffixed example `followup.reply:pat_syn_alex` is the worse reply before that suffix. The effect callback uses a different key, `followup.effect:{patient_id}:worse` or `:same`, so it is not a replay of the inbound post. The callback JSON, the `escalate_beyond_notify` payload, and where `call_next_recommendation.reason` is stored are frozen in [docs/api-contract.md](docs/api-contract.md).
+
+The callback, or the fallback, sets `Visit.gettingWorse` to true and writes `followup.reply`. If the next outbound message would change care, it inserts `escalate_beyond_notify` and does not send that message. A reply of "about the same" sets nothing else. Neither path turns the room over or drafts a new after-visit summary.
 
 ## 6. Autonomy
 
