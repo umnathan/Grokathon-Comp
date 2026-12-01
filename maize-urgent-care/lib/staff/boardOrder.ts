@@ -55,6 +55,7 @@ export type BoardPatient = {
   roomName: string | null;
   providerId: string | null;
   providerName: string | null;
+  awaitingReply?: boolean;
 };
 
 export type BoardResponse = {

@@ -1,3 +1,4 @@
+import { patientsAwaitingReply } from "@/lib/messages";
 import { Prisma } from "@prisma/client";
 
 import { DISCLAIMER } from "@/lib/copy";
@@ -97,13 +98,14 @@ export async function loadBoard(): Promise<BoardResponse> {
   );
 
   const positions = new Map<string, number>();
+  const awaiting = await patientsAwaitingReply(rows.map((row) => row.id));
   return {
     generatedAt: new Date().toISOString(),
     disclaimer: DISCLAIMER,
     patients: ordered.map((row) => {
       const position = (positions.get(row.locationId) ?? 0) + 1;
       positions.set(row.locationId, position);
-      return toBoardPatient(row, position);
+      return { ...toBoardPatient(row, position), awaitingReply: awaiting.has(row.id) };
     }),
   };
 }

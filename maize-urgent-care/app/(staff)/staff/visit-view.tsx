@@ -8,6 +8,7 @@ import { CARE_FOCUS } from "@/lib/careFocus";
 import type { DoctorAvailability } from "@/lib/staff/providers";
 
 import { sendJson } from "./api-client";
+import { MessagesPanel } from "./messages-panel";
 import { asRecord, formatWhen, statusLabel } from "./format";
 
 type VisitJson = {
@@ -230,6 +231,8 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         <Fact label="Triage" value={patient.triageReason ?? "No triage note yet."} wide />
         <Fact label="Status line" value={patient.statusPageText ?? "No status line yet."} wide />
       </dl>
+
+      <MessagesPanel patientId={patient.id} />
 
       <section className="mt-6 rounded-2xl border border-[#00274c]/15 bg-white p-5">
         <h2 className="text-lg font-semibold">Red flags</h2>

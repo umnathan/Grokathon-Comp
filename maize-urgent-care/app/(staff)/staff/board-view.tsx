@@ -501,6 +501,7 @@ function PatientCard({
             <h3 className="break-words font-semibold">{patient.name}</h3>
             <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold">{statusLabel(patient.status)}</span>
             <span className="rounded-full bg-[#00274c] px-2 py-1 text-xs font-semibold text-[#ffcb05]">ESI {patient.esiLevel ?? "—"}</span>
+            {patient.awaitingReply ? <span className="rounded-full bg-[#ffcb05] px-2 py-1 text-xs font-semibold">✉ Message waiting</span> : null}
           </div>
           <p className="mt-1 text-xs text-[#00274c]/75">{patient.locationName}{patient.queuePosition != null ? ` · Queue ${patient.queuePosition}` : ""} · {patient.checkInCode}</p>
           {isCareFocus(patient.careFocus) ? <p className="mt-1 text-xs font-medium">{CARE_FOCUS[patient.careFocus]}</p> : null}

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PatientActions } from "./PatientActions";
+import { PatientMessages, type PatientThreadMessage } from "./PatientMessages";
 import { findMaizeLocation } from "@/lib/locations";
 
 type TimelineStep={status:string;label:string;state:"done"|"current"|"upcoming"};
@@ -10,6 +11,7 @@ type StatusPayload={
   id:string;locationId:string;name:string;status:string;feedbackSubmitted:boolean;checkInCode:string;arrivedAt:string;summaryApprovedAt:string|null;
   esiLabel:string|null;statusPageText:string|null;waitEstimateMin:number|null;queuePosition:number|null;roomName:string|null;
   avs:string|null;dischargeInstructions:string|null;followUpBookedAt:string|null;disclaimer:string;reviewing:boolean;timeline:TimelineStep[];
+  messages?:PatientThreadMessage[];awaitingReply?:boolean;canMessage?:boolean;
 };
 const translations={
   en:{visit:"Your visit",home:"Home",missing:"We can’t find that visit.",loading:"Opening your visit…",live:"Live visit updates",offline:"Connection interrupted · showing last update",confirmed:"Check-in confirmed",code:"Your check-in code",show:"Show this code to the doctor with your ID.",copy:"Copy code",copied:"Copied",copyFailed:"Select and copy the code above.",arrived:"Checked in",now:"Right now",next:"You are next in line.",position:"Your queue position",wait:"Estimated wait",minutes:"min",room:"Your room",go:"Please go to",timeline:"Your care journey",done:"Complete",current:"Current step",upcoming:"Coming up",summary:"After-visit summary",instructions:"Discharge instructions",approved:"Approved by staff",pending:"Your summary will appear here after staff review and approval.",print:"Print / save as PDF",download:"Download text",follow:"Follow-up appointment",original:"Clinical notes are shown in their original language.",demo:"Demo only. Do not enter real patient information.",emergency:"This is not a diagnosis. In an emergency, call 911.",reviewing:"Grok is reviewing your symptoms"},
@@ -186,6 +188,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
         </>:<p className="mt-3 text-sm">{t.pending}</p>}
       </section>:null}
       {status.followUpBookedAt&&!status.avs?<section className="mt-5 rounded-2xl bg-white p-5"><h2 className="font-semibold">{t.follow}</h2><p className="mt-2">{date(status.followUpBookedAt)}</p></section>:null}
+      <PatientMessages patientId={patientId} code={status.checkInCode} language={language} messages={status.messages??[]} awaitingReply={Boolean(status.awaitingReply)} canMessage={status.canMessage!==false} onSent={()=>setRefresh(v=>v+1)}/>
       <PatientActions id={patientId} code={status.checkInCode} status={status.status} language={language} onChanged={()=>setRefresh(v=>v+1)} feedbackSubmitted={status.feedbackSubmitted}/>
       <footer className="mt-8 text-xs leading-relaxed text-[#00274C]/75">{t.demo} {t.emergency}</footer>
     </>}
