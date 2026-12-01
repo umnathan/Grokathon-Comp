@@ -773,6 +773,7 @@ export async function listEvents() {
     id: event.id,
     type: event.type,
     actor: event.actor,
+    patientId: event.patientId,
     patientName: event.patient?.name ?? null,
     locationId: eventLocation(event.payload, event.patient?.locationId, roomLocations.get(event.roomId ?? ""), providerLocations.get(event.providerId ?? "")),
     occurredAt: event.occurredAt,
