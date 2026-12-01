@@ -13,6 +13,10 @@ export type CheckInInput = {
   pain: number;
   bodyArea: string;
   bodyView: "front" | "back";
+  checkInFor?: "self" | "dependent";
+  caregiverRelationship?: "parent" | "guardian" | "other";
+  insuranceCoverage?: "not_provided" | "insured" | "self_pay" | "unsure";
+  insurancePlan?: "demo_commercial" | "demo_medicaid" | "demo_medicare" | "demo_other";
 };
 
 export class CheckInError extends Error {
@@ -63,7 +67,15 @@ export function parseCheckIn(body: unknown): CheckInInput {
   if (typeof pain !== "number" || !Number.isInteger(pain) || pain < 0 || pain > 10) {
     throw new CheckInError("Pain scale is a whole number from 0 to 10.");
   }
-  return { name, dob, phone, reason, symptoms, pain, bodyArea, bodyView };
+  const checkInFor = record.checkInFor === "dependent" ? "dependent" : "self";
+  const relationship = record.caregiverRelationship;
+  const caregiverRelationship = checkInFor === "dependent" && (relationship === "parent" || relationship === "guardian" || relationship === "other") ? relationship : undefined;
+  if (checkInFor === "dependent" && !caregiverRelationship) throw new CheckInError("Choose your relationship to the patient.");
+  const coverage = record.insuranceCoverage;
+  const insuranceCoverage = coverage === "insured" || coverage === "self_pay" || coverage === "unsure" ? coverage : "not_provided";
+  const plan = record.insurancePlan;
+  const insurancePlan = insuranceCoverage === "insured" && (plan === "demo_commercial" || plan === "demo_medicaid" || plan === "demo_medicare" || plan === "demo_other") ? plan : undefined;
+  return { name, dob, phone, reason, symptoms, pain, bodyArea, bodyView, checkInFor, caregiverRelationship, insuranceCoverage, insurancePlan };
 }
 
 function stringField(value: unknown, label: string): string {
@@ -125,6 +137,10 @@ export async function createCheckIn(input: CheckInInput) {
       phone: input.phone,
       reason: input.reason,
       symptom_checklist: input.symptoms,
+      check_in_for: input.checkInFor ?? "self",
+      caregiver_relationship: input.caregiverRelationship ?? null,
+      insurance_coverage: input.insuranceCoverage ?? "not_provided",
+      insurance_plan: input.insurancePlan ?? null,
       pain: input.pain,
     },
   });
