@@ -5,7 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { LanguageSwitch, usePatientLanguage, bodyRegionLabel } from "./PatientLanguage";
 
-import { BodyMap } from "@/components/BodyMap";
+import { BodyModel3D } from "@/components/BodyModel3D";
 import { DEFAULT_LOCATION, findMaizeLocation, MAIZE_LOCATIONS, type LocationId } from "@/lib/locations";
 
 const SYMPTOMS = [
@@ -384,10 +384,10 @@ export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLoc
 
       {step === 2 ? (
         <section id="body" tabIndex={-1} aria-describedby={fieldErrors.body ? "body-error" : undefined} aria-label={tr("Body map")} className="mt-8">
-          <p className="mb-3 text-sm text-[#00274C]/80">{tr("Rotate the model and tap a region, or choose a precise location from the list. Select general symptoms if there is no specific location.")}</p>
+          <p className="mb-3 text-sm text-[#00274C]/80">{tr("Drop a pin where it hurts. Rotate the body to reach the back or sides, or choose No specific spot for symptoms like fever.")}</p>
           <FieldError id="body" message={fieldErrors.body} />
           <div className="premium-card premium-stage p-4">
-            <BodyMap view={view} selected={bodyArea} onSelect={setBodyArea} onViewChange={setView} language={language} />
+            <BodyModel3D view={view} selected={bodyArea} onSelect={setBodyArea} onViewChange={setView} language={language} />
           </div>
         </section>
       ) : null}

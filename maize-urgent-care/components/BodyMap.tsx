@@ -5,7 +5,7 @@ import type { PointerEvent } from "react";
 import { bodyRegionLabel, type Language, translatePatient } from "./PatientLanguage";
 
 type Part = { id: string; label: string; x: number; y: number; z: number; rx: number; ry: number; rz: number; side?: "front" | "back" };
-const parts: Part[] = [
+export const BODY_PARTS: Part[] = [
   {id:"head",label:"Head / scalp",x:0,y:36,z:0,rx:20,ry:25,rz:19},
   {id:"face",label:"Face / jaw",x:0,y:45,z:15,rx:15,ry:15,rz:8,side:"front"},
   {id:"neck",label:"Neck / throat",x:0,y:67,z:0,rx:10,ry:12,rz:10},
@@ -35,10 +35,10 @@ for (const side of ["right","left"] as const) {
     ["ankle","ankle",18,332,8,9,9],
     ["foot","foot / toes",18,345,12,8,17],
   ] as const) {
-    parts.push({id:side+"-"+id,label:name+" "+label,x:x*sign,y,z:0,rx,ry,rz});
+    BODY_PARTS.push({id:side+"-"+id,label:name+" "+label,x:x*sign,y,z:0,rx,ry,rz});
   }
   for (const [id,label,y] of [["upper-abdomen","upper abdomen",136],["lower-abdomen","lower abdomen",166]] as const) {
-    parts.push({id:side+"-"+id,label:name+" "+label,x:19*sign,y,z:15,rx:10,ry:13,rz:5,side:"front"});
+    BODY_PARTS.push({id:side+"-"+id,label:name+" "+label,x:19*sign,y,z:15,rx:10,ry:13,rz:5,side:"front"});
   }
 }
 const radians = (angle: number) => angle * Math.PI / 180;
@@ -141,7 +141,7 @@ export function BodyMap({view,selected,onSelect,onViewChange,language="en"}: {
     lastDrag.current=drag.current?.moved ?? false;
     drag.current=null;
   }
-  const selectedLabel=selected?bodyRegionLabel(selected,language,parts.find(p=>p.id===selected)?.label??(selected==="general"?"General / no specific location":undefined)):null;
+  const selectedLabel=selected?bodyRegionLabel(selected,language,BODY_PARTS.find(p=>p.id===selected)?.label??(selected==="general"?"General / no specific location":undefined)):null;
   return (
     <div>
       <div className="flex flex-wrap justify-center gap-2">
@@ -159,7 +159,7 @@ export function BodyMap({view,selected,onSelect,onViewChange,language="en"}: {
             const fill=active?"rgb("+Math.round(202+53*p.light)+","+Math.round(153+50*p.light)+",22)":"rgb("+shade+","+Math.min(255,shade+10)+","+Math.min(255,shade+23)+")";
             return <polygon key={p.key} points={p.points} fill={fill} stroke={fill} strokeWidth=".65"
               onClick={()=>{if(!lastDrag.current)onSelect(p.region);}} className="cursor-pointer">
-              <title>{bodyRegionLabel(p.region,language,parts.find(part=>part.id===p.region)?.label)}</title>
+              <title>{bodyRegionLabel(p.region,language,BODY_PARTS.find(part=>part.id===p.region)?.label)}</title>
             </polygon>;
           })}
         </svg>
@@ -170,10 +170,10 @@ export function BodyMap({view,selected,onSelect,onViewChange,language="en"}: {
       </div>
       <label className="mt-4 block text-sm font-semibold">
         {tr("Or choose a precise location")}
-        <select value={selected ?? ""} onChange={e=>{const id=e.target.value;if(!id)return;const p=parts.find(part=>part.id===id);if(p?.side && p.side!==view)rotate(p.side==="back"?180:0);onSelect(id);}} className="mt-2 w-full rounded-xl border border-[#00274C]/20 bg-white px-3 py-3 text-sm">
+        <select value={selected ?? ""} onChange={e=>{const id=e.target.value;if(!id)return;const p=BODY_PARTS.find(part=>part.id===id);if(p?.side && p.side!==view)rotate(p.side==="back"?180:0);onSelect(id);}} className="mt-2 w-full rounded-xl border border-[#00274C]/20 bg-white px-3 py-3 text-sm">
           <option value="">{tr("Select body region")}</option>
           <option value="general">{tr("General symptoms / no specific location")}</option>
-          {parts.map(p=><option key={p.id} value={p.id}>{bodyRegionLabel(p.id,language,p.label)}</option>)}
+          {BODY_PARTS.map(p=><option key={p.id} value={p.id}>{bodyRegionLabel(p.id,language,p.label)}</option>)}
         </select>
       </label>
     </div>
