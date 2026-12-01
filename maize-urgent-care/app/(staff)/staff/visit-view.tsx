@@ -125,6 +125,10 @@ export function VisitDetail({ patientId }: { patientId: string }) {
   }
 
   const { patient } = detail;
+  const intake = detail.events.find(event=>event.type==="patient.checked_in");
+  const intakeData = intake?.payload && typeof intake.payload === "object" ? intake.payload as Record<string,unknown> : {};
+  const coverageLabels: Record<string,string> = {not_provided:"Not provided",insured:"Insured",self_pay:"Self-pay / uninsured",unsure:"Not sure"};
+  const planLabels: Record<string,string> = {demo_commercial:"Commercial / employer plan",demo_medicaid:"Medicaid",demo_medicare:"Medicare",demo_other:"Other plan"};
 
   return (
     <div>
@@ -176,6 +180,9 @@ export function VisitDetail({ patientId }: { patientId: string }) {
       <dl className="mt-6 grid gap-4 rounded-2xl border border-[#00274c]/15 bg-white p-5 sm:grid-cols-2">
         <Fact label="Status" value={statusLabel(patient.status)} />
         <Fact label="Check-in" value={patient.checkInCode} />
+        <Fact label="Checked in by" value={intakeData.check_in_for==="dependent"?"Caregiver · "+String(intakeData.caregiver_relationship ?? "relationship not provided"):intakeData.check_in_for==="self"?"Patient":"Not recorded"} />
+        <Fact label="Insurance (demo)" value={coverageLabels[String(intakeData.insurance_coverage)] ?? "Not provided"} />
+        {typeof intakeData.insurance_plan==="string" && planLabels[intakeData.insurance_plan] ? <Fact label="Plan type (demo)" value={planLabels[intakeData.insurance_plan]} /> : null}
         <Fact label="Age" value={patient.age == null ? "Not given" : String(patient.age)} />
         <Fact label="Arrived" value={`${formatWhen(patient.arrivedAt)} ET`} />
         <Fact
