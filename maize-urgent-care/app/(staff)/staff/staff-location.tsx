@@ -36,7 +36,7 @@ export function StaffLocationSelect() {
   const { selection, setSelection } = useStaffLocation();
   return (
     <label className="flex items-center gap-2 text-sm font-semibold">
-      Workspace
+      <span className="sr-only 2xl:not-sr-only">Workspace</span>
       <select
         className="rounded-lg border border-white/35 bg-[#00274c] px-3 py-2 text-white"
         value={selection}

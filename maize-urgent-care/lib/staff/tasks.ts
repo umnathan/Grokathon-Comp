@@ -8,6 +8,35 @@ import {
   staffIdempotencyKey,
 } from "@/lib/staff/http";
 import { recordEvent } from "@/lib/staff/recordEvent";
+import { approveTask as approveAnyTask, rejectTask as rejectAnyTask, StaffError } from "@/lib/staffOps";
+
+/** Task types decided by `decide` below. Every other type (room moves, no-shows,
+ * reschedule offers, care messages, cancellations) goes through lib/staffOps. */
+const DECIDED_HERE = new Set(["publish_avs", "book_followup", "reassign_provider", "escalate_beyond_notify"]);
+
+async function delegated(
+  taskId: string,
+  body: Record<string, unknown>,
+  status: "approved" | "rejected",
+): Promise<{ replayed: boolean; result: Omit<TaskDecision, "replayed"> } | null> {
+  const task = await prisma.task.findUnique({ where: { id: taskId }, select: { type: true } });
+  if (!task || DECIDED_HERE.has(task.type)) return null;
+  const note = typeof body.note === "string" ? body.note.trim() : "";
+  const decidedBy = typeof body.decidedBy === "string" && body.decidedBy.trim() ? body.decidedBy.trim() : undefined;
+  try {
+    const outcome = status === "approved"
+      ? await approveAnyTask(taskId, note, decidedBy)
+      : await rejectAnyTask(taskId, note, decidedBy);
+    const { replayed, ...result } = outcome;
+    return { replayed, result: { task_id: result.task_id, status: result.status, applied: result.applied ?? null } };
+  } catch (error) {
+    if (error instanceof StaffError) {
+      const code = typeof error.body.error === "string" ? error.body.error : "task_failed";
+      throw new ApiError(error.status, code, error.message);
+    }
+    throw error;
+  }
+}
 
 export type TaskDecision = {
   task_id: string;
@@ -24,6 +53,8 @@ export async function approveTask(options: {
   rejectIfBearer(options.req);
   const replay = await replayStaffHeader<Omit<TaskDecision, "replayed">>(options.req, options.body);
   if (replay) return replay;
+  const other = await delegated(options.taskId, options.body, "approved");
+  if (other) return other;
 
   const key = staffIdempotencyKey(options.req, options.body, `task.approved:${options.taskId}`);
   return runStaffMutation(key, () => decide(options.taskId, options.body, "approved", key));
@@ -37,6 +68,8 @@ export async function rejectTask(options: {
   rejectIfBearer(options.req);
   const replay = await replayStaffHeader<Omit<TaskDecision, "replayed">>(options.req, options.body);
   if (replay) return replay;
+  const other = await delegated(options.taskId, options.body, "rejected");
+  if (other) return other;
 
   const key = staffIdempotencyKey(options.req, options.body, `task.rejected:${options.taskId}`);
   return runStaffMutation(key, () => decide(options.taskId, options.body, "rejected", key));
