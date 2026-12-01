@@ -56,6 +56,11 @@ export function CheckInForm() {
   const [insuranceCoverage, setInsuranceCoverage] = useState("not_provided");
   const [insurancePlan, setInsurancePlan] = useState("");
   const [memberId, setMemberId] = useState("");
+  const [emergencyName,setEmergencyName]=useState("");
+  const [emergencyPhone,setEmergencyPhone]=useState("");
+  const [emergencyRelationship,setEmergencyRelationship]=useState("");
+  const [preferredPharmacy,setPreferredPharmacy]=useState("");
+  const es=language==="es";
   const [groupId, setGroupId] = useState("");
   const [symptomOnset, setSymptomOnset] = useState("");
   const [allergies, setAllergies] = useState("");
@@ -105,6 +110,7 @@ export function CheckInForm() {
           caregiverRelationship,
           insuranceCoverage,
           insurancePlan,
+          emergencyName, emergencyPhone, emergencyRelationship, preferredPharmacy,
           insuranceMemberId: insuranceCoverage === "insured" && memberId ? "DEMO-"+memberId : undefined,
           insuranceGroupId: insuranceCoverage === "insured" && groupId ? "DEMO-"+groupId : undefined,
           symptomOnset,
@@ -200,10 +206,29 @@ export function CheckInForm() {
                 <label className="block text-sm font-semibold">{tr("Group number (fictional)")}
                   <div className="mt-1 flex items-center rounded-xl border border-[#00274C]/20 bg-white"><span className="pl-3 text-xs text-[#00274C]/60">DEMO-</span><input value={groupId} onChange={e=>setGroupId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,16))} placeholder="100200" autoComplete="off" className="w-full min-w-0 rounded-xl px-2 py-3 font-normal"/></div>
                 </label>
+                <div className="sm:col-span-2 rounded-2xl bg-[#00274C] p-5 text-white" aria-label={es?"Vista previa de tarjeta ficticia":"Fictional insurance card preview"}>
+                  <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold tracking-widest text-[#FFCB05]">MAIZE DEMO HEALTH</p><p className="mt-1 text-sm">{es?"Tarjeta de ejemplo":"Sample insurance card"}</p></div><span className="rounded-full border border-white/30 px-2 py-1 text-xs">{es?"NO VÁLIDA":"NOT VALID"}</span></div>
+                  <p className="mt-5 break-words text-lg font-semibold">{name|| (es?"Paciente de ejemplo":"Sample patient")}</p>
+                  <div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-white/70">{es?"Afiliación":"Member ID"}</p><p className="break-all font-mono text-sm">DEMO-{memberId||"••••••"}</p></div><div><p className="text-xs text-white/70">{es?"Grupo":"Group number"}</p><p className="break-all font-mono text-sm">DEMO-{groupId||"••••••"}</p></div></div>
+                  <p className="mt-4 text-xs text-white/75">{es?"No acredita cobertura ni sirve para facturación.":"Not proof of coverage or valid for billing."}</p>
+                </div>
                 <button type="button" onClick={()=>{setMemberId("123456789");setGroupId("100200");}} className="text-sm font-semibold underline underline-offset-4 cursor-pointer sm:col-span-2 text-left">{tr("Use sample insurance numbers")}</button>
               </>:null}
             </div>
           </fieldset>
+          <details className="sm:col-span-2 rounded-2xl border border-[#00274C]/15 p-4">
+            <summary className="cursor-pointer font-semibold">{es?"Contacto de emergencia (opcional)":"Emergency contact (optional)"}</summary>
+            <p className="mt-2 text-xs text-[#00274C]/70">{es?"Usa solamente datos ficticios.":"Use fictional contact details only."}</p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <Field label={es?"Nombre del contacto":"Contact name"} value={emergencyName} onChange={v=>setEmergencyName(v.slice(0,100))} placeholder={es?"Nombre ficticio":"Fictional name"}/>
+              <Field label={es?"Teléfono de contacto":"Contact phone"} value={emergencyPhone} onChange={v=>setEmergencyPhone(formatPhone(v))} inputMode="tel" placeholder="734-555-0101"/>
+              <Field label={es?"Relación con el paciente":"Relationship to patient"} value={emergencyRelationship} onChange={v=>setEmergencyRelationship(v.slice(0,50))} placeholder={es?"Ej. familiar":"e.g. family member"}/>
+            </div>
+          </details>
+          <div className="sm:col-span-2 rounded-2xl border border-[#00274C]/15 p-4">
+            <Field label={es?"Farmacia preferida (opcional)":"Preferred pharmacy (optional)"} value={preferredPharmacy} onChange={v=>setPreferredPharmacy(v.slice(0,150))} placeholder={es?"Ej. Farmacia de demostración, Ann Arbor":"e.g. Demo Pharmacy, Ann Arbor"}/>
+            <p className="mt-2 text-xs text-[#00274C]/70">{es?"Solo una preferencia ficticia; no se enviarán recetas.":"Fictional preference only; no prescriptions are sent."}</p>
+          </div>
         </section>
       ) : null}
 
@@ -292,6 +317,9 @@ export function CheckInForm() {
           <div className="rounded-xl border border-[#00274C]/15 p-4">
             <div className="flex justify-between"><h3 className="font-semibold">{tr("Patient details")}</h3><button type="button" onClick={()=>changeStep(0)} className="cursor-pointer text-sm font-semibold underline">{tr("Edit")}</button></div>
             <p className="mt-2 break-words text-sm">{name} · {dob}</p><p className="text-sm">{phone}{checkInFor==="dependent"?" · "+(language==="es"?"cuidador":"caregiver")+" ("+tr(caregiverRelationship)+")":""}</p>
+            {emergencyName?<p className="mt-2 text-sm break-words">{es?"Contacto de emergencia":"Emergency contact"}: {emergencyName} · {emergencyPhone}{emergencyRelationship?" · "+emergencyRelationship:""}</p>:null}
+            {preferredPharmacy?<p className="mt-2 text-sm break-words">{es?"Farmacia preferida":"Preferred pharmacy"}: {preferredPharmacy}</p>:null}
+            {insuranceCoverage==="insured"&&(memberId||groupId)?<p className="mt-2 break-all text-sm">{es?"Afiliación":"Member ID"}: {memberId?"DEMO-"+memberId:"—"} · {es?"Grupo":"Group"}: {groupId?"DEMO-"+groupId:"—"}</p>:null}
             <p className="mt-2 text-sm">{tr("Coverage")}: {tr(insuranceCoverage==="insured"?"Insured (demo)":insuranceCoverage==="self_pay"?"Self-pay":insuranceCoverage==="unsure"?"Not sure":"Not provided")}</p>
           </div>
           <div className="rounded-xl border border-[#00274C]/15 p-4">
@@ -335,6 +363,7 @@ export function CheckInForm() {
                 setError("Enter a patient name, valid date of birth, and 10-digit phone number.");
                 return;
               }
+              if (step === 0 && (emergencyName.trim() || emergencyPhone || emergencyRelationship.trim()) && (!emergencyName.trim() || emergencyPhone.replace(/\D/g,"").length!==10)) {setError("Enter an emergency contact name and 10-digit phone number, or leave the section blank.");return;}
               if (step === 0 && checkInFor === "dependent" && !caregiverRelationship) {
                 setError("Choose your relationship to the patient.");
                 return;
