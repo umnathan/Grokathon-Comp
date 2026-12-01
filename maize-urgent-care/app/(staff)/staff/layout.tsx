@@ -1,11 +1,8 @@
 import Link from "next/link";
 
-const links = [
-  { href: "/staff/board", label: "Board" },
-  { href: "/staff/rooms", label: "Rooms" },
-  { href: "/staff/scenario", label: "Scenario" },
-  { href: "/staff/pulse", label: "Pulse" },
-];
+import { DISCLAIMER } from "@/lib/copy";
+
+import { StaffNav } from "./staff-nav";
 
 export default function StaffLayout({
   children,
@@ -15,18 +12,16 @@ export default function StaffLayout({
       <header className="border-b border-[#00274c]/15 bg-[#00274c] text-[#ffcb05]">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
           <Link href="/staff" className="text-lg font-semibold">
-            Staff
+            Maize Urgent Care
+            <span className="ml-2 text-sm font-medium text-[#ffcb05]/80">Staff</span>
           </Link>
-          <nav className="flex flex-wrap gap-4 text-sm font-medium">
-            {links.map((link) => (
-              <Link key={link.href} href={link.href}>
-                {link.label}
-              </Link>
-            ))}
-          </nav>
+          <StaffNav />
         </div>
       </header>
-      <div className="mx-auto max-w-5xl px-6 py-8">{children}</div>
+      <p className="bg-[#ffcb05] px-6 py-2 text-center text-sm font-medium text-[#00274c]">
+        {DISCLAIMER}
+      </p>
+      <main className="mx-auto max-w-5xl px-6 py-8">{children}</main>
     </div>
   );
 }
