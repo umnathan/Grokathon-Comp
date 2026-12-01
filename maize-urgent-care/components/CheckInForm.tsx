@@ -238,13 +238,14 @@ export function CheckInForm() {
         {step > 0 ? (
           <button
             type="button"
+            disabled={pending}
             onClick={() => {
               setError(null);
               setStep((value) => value - 1);
             }}
-            className="rounded-full border border-[#00274C]/20 px-5 py-3 font-semibold"
+            className="rounded-full border border-[#00274C]/20 bg-white px-5 py-3 font-semibold hover:bg-slate-100 active:bg-slate-200 cursor-pointer select-none transition-[transform,background-color,box-shadow] duration-150 ease-out active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00274C] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:active:scale-100"
           >
-            Back
+            ← Back
           </button>
         ) : null}
         {step < 2 ? (
@@ -270,18 +271,18 @@ export function CheckInForm() {
               }
               setStep((value) => value + 1);
             }}
-            className="flex-1 rounded-full bg-[#00274C] px-5 py-3 font-semibold text-[#FFCB05]"
+            className="flex-1 rounded-full bg-[#00274C] px-5 py-3 font-semibold text-[#FFCB05] shadow-sm hover:bg-[#123d66] hover:shadow-md active:bg-[#001b35] active:shadow-none cursor-pointer select-none transition-[transform,background-color,box-shadow] duration-150 ease-out active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00274C] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:active:scale-100"
           >
-            Continue
+            Continue →
           </button>
         ) : (
           <button
             type="button"
             disabled={pending}
             onClick={() => void submit()}
-            className="flex-1 rounded-full bg-[#FFCB05] px-5 py-3 font-semibold text-[#00274C] disabled:opacity-60"
+            className="flex-1 rounded-full bg-[#FFCB05] px-5 py-3 font-semibold text-[#00274C] shadow-sm hover:bg-[#f2bf00] active:bg-[#dda900] active:shadow-none disabled:opacity-60 cursor-pointer select-none transition-[transform,background-color,box-shadow] duration-150 ease-out active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00274C] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:active:scale-100"
           >
-            {pending ? "Processing check-in…" : "Finish check-in"}
+            {pending ? <span className="inline-flex items-center justify-center gap-2"><span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-[#00274C]/25 border-t-[#00274C] motion-reduce:animate-none" />Processing check-in…</span> : "Finish check-in →"}
           </button>
         )}
       </div>
