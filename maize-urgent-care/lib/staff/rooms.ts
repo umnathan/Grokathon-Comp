@@ -19,6 +19,14 @@ export type RoomJson = {
   downReason: string | null;
   updatedAt: string;
   activePatientId?: string | null;
+  activePatient?: {
+    id: string;
+    name: string;
+    status: string;
+    esiLevel: number | null;
+    providerName: string | null;
+    calledAt: string | null;
+  } | null;
 };
 
 const ROOM_STATUSES = ["available", "occupied", "cleaning", "down"] as const;
@@ -58,7 +66,11 @@ export async function listRooms(): Promise<{ rooms: RoomJson[] }> {
     include: {
       patients: {
         where: { status: { in: ["called", "in_progress"] } },
-        select: { id: true, locationId: true },
+        select: {
+          id: true, locationId: true, name: true, status: true, esiLevel: true,
+          provider: { select: { name: true } },
+          events: { where: { type: "patient.called" }, select: { occurredAt: true }, orderBy: { occurredAt: "desc" }, take: 1 },
+        },
         orderBy: [{ arrivedAt: "desc" }, { id: "asc" }],
       },
     },
@@ -66,12 +78,25 @@ export async function listRooms(): Promise<{ rooms: RoomJson[] }> {
   rooms.sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
   );
-  return { rooms: rooms.map((room) => ({
-    ...serializeRoom(room),
-    activePatientId: room.status === "occupied"
-      ? room.patients.find((patient) => patient.locationId === room.locationId)?.id ?? null
-      : null,
-  })) };
+  return { rooms: rooms.map((room) => {
+    const active = room.status === "occupied"
+      ? room.patients.find((patient) => patient.locationId === room.locationId) ?? null
+      : null;
+    return {
+      ...serializeRoom(room),
+      activePatientId: active?.id ?? null,
+      activePatient: active
+        ? {
+            id: active.id,
+            name: active.name,
+            status: active.status,
+            esiLevel: active.esiLevel,
+            providerName: active.provider?.name ?? null,
+            calledAt: active.events[0]?.occurredAt.toISOString() ?? null,
+          }
+        : null,
+    };
+  }) };
 }
 
 export async function createRoom(options: {

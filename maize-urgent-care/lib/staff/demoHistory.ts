@@ -30,10 +30,17 @@ const VISITS: {
   { name: "Ben Ortiz", location: "east", reason: "Cough for a week", area: "chest", esi: 4, source: "bot", hoursAgo: 1.6, waitMin: 26, stayMin: 34, outcome: "completed", feedback: [4, 3, 4] },
 ];
 
+const DOCTORS: Record<string, [string, string]> = {
+  central: ["prov_syn_lee", "prov_syn_patel"],
+  east: ["prov_syn_east", "prov_syn_east_injury"],
+  west: ["prov_syn_west", "prov_syn_west_pediatric"],
+};
+
 const at = (base: Date, minutes: number) => new Date(base.getTime() + minutes * 60000);
 
 export async function loadDemoHistory() {
   let added = 0;
+  const existingDoctors = new Set((await prisma.provider.findMany({ select: { id: true } })).map((row) => row.id));
   for (const [index, visit] of VISITS.entries()) {
     const id = `pat_hist_${String(index + 1).padStart(2, "0")}`;
     if (await prisma.patient.findUnique({ where: { id }, select: { id: true } })) continue;
@@ -48,6 +55,8 @@ export async function loadDemoHistory() {
     const finished = visit.outcome === "completed";
     const original = visit.source === "staff" ? Math.min(5, visit.esi + 1) : visit.esi;
     const label = esiLabel(visit.esi);
+    const doctor = DOCTORS[visit.location][index % 2];
+    const providerId = visit.outcome !== "walked_out" && existingDoctors.has(doctor) ? doctor : null;
 
     const events: { type: string; actor: Actor; occurredAt: Date; payload: Prisma.InputJsonValue }[] = [
       { type: "patient.checked_in", actor: "patient", occurredAt: arrived, payload: { check_in_code: `MAIZE-H${index + 101}`, body_area: visit.area, symptoms } },
@@ -98,6 +107,7 @@ export async function loadDemoHistory() {
           checkInCode: `MAIZE-H${index + 101}`,
           status: finished ? "completed" : "left",
           leftReason: finished ? null : visit.outcome === "no_show" ? "no_show" : "walked_out",
+          providerId,
           esiLevel: visit.esi,
           esiLevelOriginal: original,
           esiSource: visit.source,

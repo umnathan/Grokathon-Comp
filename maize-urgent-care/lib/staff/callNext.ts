@@ -41,7 +41,8 @@ export async function callNext(options: {
     return replay;
   }
 
-  const plan = await planCallNext(locationId);
+  const preferredRoomId = typeof options.body.roomId === "string" && options.body.roomId ? options.body.roomId : undefined;
+  const plan = await planCallNext(locationId, preferredRoomId);
   const key = staffIdempotencyKey(
     options.req,
     options.body,
@@ -49,7 +50,7 @@ export async function callNext(options: {
   );
 
   const outcome = await runStaffMutation(key, async () => {
-    const again = await planCallNext(locationId);
+    const again = await planCallNext(locationId, preferredRoomId);
     if (
       again.patientId !== plan.patientId ||
       again.careFocus !== plan.careFocus ||
@@ -152,7 +153,8 @@ type Plan = {
   providerName: string;
 };
 
-async function planCallNext(locationId: LocationId): Promise<Plan> {
+/** `preferredRoomId` lets staff call the next patient into one specific free room. */
+async function planCallNext(locationId: LocationId, preferredRoomId?: string): Promise<Plan> {
   const patients = await prisma.patient.findMany({
     where: { locationId, status: { in: ["waiting", "escalated"] } },
     include: { redFlagAcks: true, provider: true },
@@ -201,7 +203,10 @@ async function planCallNext(locationId: LocationId): Promise<Plan> {
 
   const rooms = await prisma.room.findMany({ where: { locationId, status: "available" } });
   rooms.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
-  const room = rooms[0];
+  const room = preferredRoomId ? rooms.find((candidate) => candidate.id === preferredRoomId) : rooms[0];
+  if (preferredRoomId && !room) {
+    throw new ApiError(409, "room_not_available", "That room is not free at this clinic. Call next was not applied.");
+  }
   if (!room) {
     throw new ApiError(409, "no_room_available", "No room is available. Call next was not applied.");
   }

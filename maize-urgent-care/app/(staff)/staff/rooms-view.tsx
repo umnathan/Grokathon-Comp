@@ -7,6 +7,7 @@ import { MAIZE_LOCATIONS } from "@/lib/locations";
 import { sendJson } from "./api-client";
 import { formatElapsed, formatWhen, statusLabel } from "./format";
 import { useStaffLocation } from "./staff-location";
+import { EsiBadge } from "./ui";
 
 type RoomJson = {
   id: string;
@@ -16,6 +17,7 @@ type RoomJson = {
   downReason: string | null;
   updatedAt: string;
   activePatientId?: string | null;
+  activePatient?: { id: string; name: string; status: string; esiLevel: number | null; providerName: string | null; calledAt: string | null } | null;
 };
 
 const fieldClass =
@@ -25,12 +27,6 @@ const blueButton =
 const outlineButton =
   "rounded-full border border-[#00274c] bg-white px-4 py-2 text-sm font-semibold text-[#00274c] disabled:opacity-60";
 
-const STATUS_STYLES = {
-  available: "bg-emerald-50 text-emerald-900 ring-emerald-200",
-  occupied: "bg-blue-50 text-blue-900 ring-blue-200",
-  cleaning: "bg-amber-50 text-amber-900 ring-amber-200",
-  down: "bg-rose-50 text-rose-900 ring-rose-200",
-} satisfies Record<RoomJson["status"], string>;
 const ROOM_FILTERS = ["all", "available", "occupied", "cleaning", "down"] as const;
 
 export function RoomsView() {
@@ -38,7 +34,7 @@ export function RoomsView() {
   const [rooms, setRooms] = useState<RoomJson[] | null>(null);
   const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [name, setName] = useState("");
+  const [names, setNames] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<string | null>(null);
   const [actionError, setActionError] = useState<{ key: string; message: string } | null>(
@@ -84,9 +80,9 @@ export function RoomsView() {
     };
   }, [reloadToken]);
 
-  async function addRoom() {
-    if (!location) return;
-    const key = "add";
+  async function addRoom(locationId: string) {
+    const key = `add:${locationId}`;
+    const name = names[locationId] ?? "";
     if (!name.trim()) {
       setActionError({ key, message: "Enter a room name." });
       return;
@@ -94,8 +90,8 @@ export function RoomsView() {
     setPending(key);
     setActionError(null);
     try {
-      await sendJson("/api/rooms", "POST", { name: name.trim(), locationId: location.id });
-      setName("");
+      await sendJson("/api/rooms", "POST", { name: name.trim(), locationId });
+      setNames((current) => ({ ...current, [locationId]: "" }));
       reload();
     } catch (error) {
       setActionError({
@@ -130,13 +126,12 @@ export function RoomsView() {
     }
   }
 
-  async function callNextPatient() {
-    if (!location) return;
-    const key = "call-next";
+  async function callNextPatient(room: RoomJson) {
+    const key = `call:${room.id}`;
     setPending(key);
     setActionError(null);
     try {
-      await sendJson("/api/rooms/call-next", "POST", { locationId: location.id });
+      await sendJson("/api/rooms/call-next", "POST", { locationId: room.locationId, roomId: room.id });
       reload();
     } catch (error) {
       setActionError({
@@ -170,193 +165,160 @@ export function RoomsView() {
   const groups = (location ? [location] : MAIZE_LOCATIONS).map((clinic) => ({
     clinic,
     rooms: visibleRooms.filter((room) => room.locationId === clinic.id),
-    total: workspaceRooms.filter((room) => room.locationId === clinic.id).length,
+    all: workspaceRooms.filter((room) => room.locationId === clinic.id),
   }));
+  const now = lastRefresh ?? Date.now();
 
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Rooms</h1>
-          <p className="mt-1 text-sm text-[#00274c]/75">{location?.name.en ?? "All clinics"} · Refreshes every 3 seconds</p>
+          <p className="mt-1 text-sm text-[#00274c]/75"><span className="font-semibold text-[#00274c]">{location?.name.en ?? "All clinics"}</span> · live floor map, refreshes every 3 seconds</p>
         </div>
-        <button
-          type="button"
-          className={blueButton}
-          disabled={!location || pending !== null}
-          onClick={() => void callNextPatient()}
-        >
-          {pending === "call-next" ? "Calling…" : location ? `Call next at ${location.name.en}` : "Call next"}
-        </button>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter rooms by status">
+          {ROOM_FILTERS.map((filter) => {
+            const count = filter === "all" ? workspaceRooms.length : workspaceRooms.filter((room) => room.status === filter).length;
+            return (
+              <button key={filter} type="button" aria-pressed={statusFilter === filter} onClick={() => setStatusFilter(filter)}
+                className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${statusFilter === filter ? "border-[#00274c] bg-[#00274c] text-white" : "border-[#00274c]/20 bg-white hover:bg-slate-50"}`}>
+                {filter !== "all" ? <span className={`h-2.5 w-2.5 rounded-sm ${DOT[filter]}`} aria-hidden="true" /> : null}
+                {filter === "all" ? "All" : statusLabel(filter)}
+                <span className="tabular-nums opacity-70">{rooms ? count : "—"}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
-      {actionError?.key === "call-next" ? (
-        <p className="mt-2 text-sm" role="alert">
-          {actionError.message}
-        </p>
-      ) : null}
-
-      {!location ? (
-        <p className="mt-3 text-sm">Choose a clinic to call a patient or add a room.</p>
-      ) : (
-        <details key={location.id} className="mt-3">
-          <summary className="w-fit cursor-pointer text-sm font-semibold underline underline-offset-4">
-            Add a room at {location.name.en}
-          </summary>
-          <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={(event) => {
-            event.preventDefault();
-            void addRoom();
-          }}>
-            <label className="text-sm font-medium">
-              New room
-              <input
-                className={`${fieldClass} mt-1 block w-56`}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Room 4"
-              />
-            </label>
-            <button type="submit" className={blueButton} disabled={pending !== null}>
-              {pending === "add" ? "Adding…" : "Add room"}
-            </button>
-          </form>
-          {actionError?.key === "add" ? <p className="mt-2 text-sm" role="alert">{actionError.message}</p> : null}
-        </details>
-      )}
 
       {loadError ? (
         <p className="mt-4 rounded-xl border border-[#00274c]/20 bg-white px-4 py-3 text-sm" role="alert">
           {rooms ? "Couldn’t refresh. Showing the last loaded room statuses. " : ""}{loadError}
         </p>
       ) : null}
-      <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filter rooms by status">
-        {ROOM_FILTERS.map((filter) => {
-          const count = filter === "all" ? workspaceRooms.length : workspaceRooms.filter((room) => room.status === filter).length;
-          return <button
-            key={filter}
-            type="button"
-            aria-pressed={statusFilter === filter}
-            onClick={() => setStatusFilter(filter)}
-            className={`flex items-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 ${statusFilter === filter ? "border-[#00274c] bg-[#00274c] text-white" : "border-[#00274c]/20 bg-white hover:bg-slate-50"}`}
-          >
-            {filter === "all" ? "All rooms" : statusLabel(filter)}
-            <span className={`min-w-5 rounded-full px-1 text-center text-xs tabular-nums ${filter === "all" ? "bg-slate-100 text-slate-900" : STATUS_STYLES[filter]}`}>{rooms ? count : "—"}</span>
-          </button>;
-        })}
-      </div>
-      <p className="mt-3 text-sm text-[#00274c]/75" role="status">
-        {rooms ? `Showing ${visibleRooms.length} of ${workspaceRooms.length} rooms.` : loadError ? "" : "Loading rooms…"}
-      </p>
-      {rooms && visibleRooms.length === 0 ? (
-        <p className="mt-4 rounded-xl border border-[#00274c]/15 bg-white p-4 text-sm">
-          {workspaceRooms.length ? "No rooms match this status." : "No rooms in this workspace yet."}
-        </p>
-      ) : null}
+      {!rooms && !loadError ? <p className="mt-6 text-sm">Loading rooms…</p> : null}
 
-      <div className="mt-6 space-y-5">
-        {groups.filter((group) => group.rooms.length > 0).map(({ clinic, rooms: clinicRooms, total }) => (
-          <section key={clinic.id} className="overflow-hidden rounded-2xl border border-[#00274c]/15 bg-white" aria-labelledby={`rooms-${clinic.id}`}>
-            <header className="flex items-center justify-between gap-3 border-b border-[#00274c]/10 bg-slate-50 px-4 py-3 sm:px-5">
-              <h2 id={`rooms-${clinic.id}`} className="font-semibold">{clinic.name.en}</h2>
-              <p className="text-sm tabular-nums text-[#00274c]/75">{clinicRooms.length === total ? total : `${clinicRooms.length} of ${total}`} {total === 1 ? "room" : "rooms"}</p>
-            </header>
-            <ul className="divide-y divide-[#00274c]/10">
-              {clinicRooms.map((room) => {
-                const canDown = room.status === "available" || room.status === "occupied" || room.status === "cleaning";
-                const downKey = `down:${room.id}`;
-                const availableKey = `available:${room.id}`;
-                return (
-                  <li key={room.id} className="px-4 py-3 sm:px-5">
-                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-semibold">{room.name}</h3>
-                          <StatusPill status={room.status} />
-                          {room.activePatientId ? (
-                            <Link href={`/staff/patients/${room.activePatientId}`} className="px-2 py-1 text-sm font-semibold underline underline-offset-4">
-                              View visit
-                            </Link>
-                          ) : null}
-                        </div>
-                        <p className="mt-1 text-xs text-[#00274c]/70">
-                          {lastRefresh !== null && (room.status === "cleaning" || room.status === "down") ? (
-                            <>{statusLabel(room.status)} for {formatElapsed(room.updatedAt, lastRefresh)} · </>
-                          ) : null}
-                          Updated <time dateTime={room.updatedAt}>{formatWhen(room.updatedAt)} ET</time>
-                        </p>
-                        {room.status === "cleaning" ? (
-                          <button type="button" className={`${blueButton} mt-2`} disabled={pending !== null} onClick={() => void markAvailable(room)}>
-                            {pending === availableKey ? "Marking ready…" : "Mark ready"}
-                          </button>
-                        ) : null}
-                        {actionError?.key === availableKey && room.status === "cleaning" ? <p role="alert" className="mt-2 text-sm">{actionError.message}</p> : null}
-                      {room.downReason ? (
-                        <p className="mt-3 text-sm leading-relaxed">
-                          <span className="font-semibold">Reason. </span>
-                          {room.downReason}
-                        </p>
-                      ) : null}
-
-                      </div>
-                      <details className="w-full sm:w-64">
-                        <summary className="w-fit cursor-pointer rounded-lg border border-[#00274c]/20 px-3 py-1.5 text-sm font-semibold hover:bg-slate-50 sm:ml-auto">Manage room<span className="sr-only"> {room.name}</span></summary>
-                        {canDown ? (
-                          <form
-                            className="mt-3 space-y-2"
-                            onSubmit={(event) => {
-                              event.preventDefault();
-                              void markDown(room);
-                            }}
-                          >
-                            <label className="block text-sm font-medium">
-                              Reason the room is down
-                              <input
-                                className={`${fieldClass} mt-1 w-full`}
-                                value={reasons[room.id] ?? ""}
-                                onChange={(event) =>
-                                  setReasons((current) => ({ ...current, [room.id]: event.target.value }))
-                                }
-                                placeholder="Exam light failed (synthetic demo)"
-                              />
-                            </label>
-                            <button type="submit" className={outlineButton} disabled={pending !== null}>
-                              {pending === downKey ? "Marking down…" : "Mark down"}
-                            </button>
-                          </form>
-                        ) : null}
-
-                        {room.status === "down" ? (
-                          <button
-                            type="button"
-                            className={`${blueButton} mt-3`}
-                            disabled={pending !== null}
-                            onClick={() => void markAvailable(room)}
-                          >
-                            {pending === availableKey ? "Marking available…" : "Mark available"}
-                          </button>
-                        ) : null}
-
-                        {actionError?.key === downKey || (room.status === "down" && actionError?.key === availableKey) ? (
-                          <p className="mt-2 text-sm" role="alert">
-                            {actionError.message}
+      <div className="mt-6 space-y-8">
+        {groups.map(({ clinic, rooms: clinicRooms, all }) => {
+          const free = all.filter((room) => room.status === "available").length;
+          const addKey = `add:${clinic.id}`;
+          return (
+            <section key={clinic.id} aria-labelledby={`rooms-${clinic.id}`}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id={`rooms-${clinic.id}`} className="text-lg font-semibold">{clinic.name.en}</h2>
+                <p className="text-sm text-[#00274c]/70">{free} of {all.length} {all.length === 1 ? "room" : "rooms"} free · open {clinic.hours.en}</p>
+              </div>
+              <div className="mt-3 grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                {clinicRooms.map((room) => {
+                  const callKey = `call:${room.id}`;
+                  const availableKey = `available:${room.id}`;
+                  const downKey = `down:${room.id}`;
+                  const patient = room.activePatient;
+                  const occupied = room.status === "occupied";
+                  return (
+                    <article key={room.id} className={`flex min-h-48 flex-col rounded-2xl border-2 p-4 ${TILE[room.status]}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-xl font-bold">{room.name}</h3>
+                          <p className={`mt-0.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide ${occupied ? "text-[#ffcb05]" : ""}`}>
+                            <span aria-hidden="true">{ICON[room.status]}</span>{statusLabel(room.status)}
+                            {room.status === "cleaning" || room.status === "down" ? <span className="font-normal normal-case opacity-75">· {formatElapsed(room.updatedAt, now)}</span> : null}
                           </p>
+                        </div>
+                        <details className="relative">
+                          <summary className={`cursor-pointer list-none rounded-lg px-2 py-1 text-lg leading-none ${occupied ? "hover:bg-white/10" : "hover:bg-black/5"}`} aria-label={`Manage ${room.name}`}>⋯</summary>
+                          <div className="absolute right-0 z-20 mt-1 w-64 rounded-xl border border-[#00274c]/15 bg-white p-3 text-[#00274c] shadow-lg">
+                            {room.status !== "down" ? (
+                              <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void markDown(room); }}>
+                                <label className="block text-xs font-semibold">
+                                  Take out of service: reason
+                                  <input className={`${fieldClass} mt-1 w-full font-normal`} value={reasons[room.id] ?? ""}
+                                    onChange={(event) => setReasons((current) => ({ ...current, [room.id]: event.target.value }))}
+                                    placeholder="Exam light failed (synthetic)" />
+                                </label>
+                                <button type="submit" className={outlineButton} disabled={pending !== null}>{pending === downKey ? "Marking down…" : "Mark down"}</button>
+                              </form>
+                            ) : <p className="text-xs">Use “Back in service” on the tile.</p>}
+                            <p className="mt-2 text-[11px] text-[#00274c]/60">Updated {formatWhen(room.updatedAt)} ET</p>
+                          </div>
+                        </details>
+                      </div>
+
+                      <div className="mt-3 flex-1 text-sm">
+                        {occupied && patient ? (
+                          <>
+                            <Link href={`/staff/patients/${patient.id}`} className="font-semibold text-white underline-offset-4 hover:underline">{patient.name}</Link>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/80">
+                              <EsiBadge level={patient.esiLevel} />
+                              <span>{patient.status === "in_progress" ? "With clinician" : "Called · on the way"}</span>
+                            </div>
+                            <p className="mt-2 text-xs text-white/75">{patient.providerName ?? "No provider"}{patient.calledAt ? ` · ${formatElapsed(patient.calledAt, now)} in room` : ""}</p>
+                          </>
+                        ) : occupied ? <p className="text-white/80">Occupied</p> : null}
+                        {room.status === "available" ? <p className="text-emerald-900/80">Ready for the next patient.</p> : null}
+                        {room.status === "cleaning" ? <p className="text-amber-900/80">Being cleaned after the last visit.</p> : null}
+                        {room.status === "down" ? <p className="text-red-900"><span className="font-semibold">Out of service.</span> {room.downReason ?? ""}</p> : null}
+                      </div>
+
+                      <div className="mt-3">
+                        {room.status === "available" ? (
+                          <button type="button" className={`${blueButton} w-full`} disabled={pending !== null} onClick={() => void callNextPatient(room)}>
+                            {pending === callKey ? "Calling…" : "Call next patient here"}
+                          </button>
                         ) : null}
-                      </details>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
+                        {room.status === "cleaning" ? (
+                          <button type="button" className="w-full cursor-pointer rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-[#00274c] hover:bg-amber-400 disabled:opacity-60" disabled={pending !== null} onClick={() => void markAvailable(room)}>
+                            {pending === availableKey ? "Saving…" : "✓ Mark clean"}
+                          </button>
+                        ) : null}
+                        {room.status === "down" ? (
+                          <button type="button" className={`${outlineButton} w-full`} disabled={pending !== null} onClick={() => void markAvailable(room)}>
+                            {pending === availableKey ? "Saving…" : "Back in service"}
+                          </button>
+                        ) : null}
+                        {occupied && patient ? (
+                          <Link href={`/staff/patients/${patient.id}`} className="block w-full rounded-full bg-white/10 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-white/20">Open visit →</Link>
+                        ) : null}
+                        {actionError && [callKey, availableKey, downKey].includes(actionError.key) ? (
+                          <p className={`mt-2 text-xs ${occupied ? "text-white" : "text-red-800"}`} role="alert">{actionError.message}</p>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })}
+                {statusFilter === "all" ? (
+                  <details className="group rounded-2xl border-2 border-dashed border-[#00274c]/20 p-4 open:bg-white">
+                    <summary className="flex h-full min-h-16 cursor-pointer list-none items-center justify-center text-sm font-semibold text-[#00274c]/70 hover:text-[#00274c] group-open:min-h-0 group-open:justify-start">
+                      + Add a room at {clinic.name.en}
+                    </summary>
+                    <form className="mt-3 space-y-2" onSubmit={(event) => { event.preventDefault(); void addRoom(clinic.id); }}>
+                      <label className="sr-only" htmlFor={`new-room-${clinic.id}`}>Room name</label>
+                      <input id={`new-room-${clinic.id}`} className={`${fieldClass} w-full`} value={names[clinic.id] ?? ""} onChange={(event) => setNames((current) => ({ ...current, [clinic.id]: event.target.value }))} placeholder="Room 4" />
+                      <button type="submit" className={`${outlineButton} w-full`} disabled={pending !== null}>{pending === addKey ? "Adding…" : "Add room"}</button>
+                      {actionError?.key === addKey ? <p className="text-xs text-red-800" role="alert">{actionError.message}</p> : null}
+                    </form>
+                  </details>
+                ) : null}
+                {statusFilter !== "all" && clinicRooms.length === 0 ? <p className="text-sm text-[#00274c]/60">No {statusLabel(statusFilter).toLowerCase()} rooms.</p> : null}
+              </div>
+            </section>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-function StatusPill({ status }: { status: RoomJson["status"] }) {
-  return (
-    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${STATUS_STYLES[status]}`}>
-      {statusLabel(status)}
-    </span>
-  );
-}
+const TILE: Record<RoomJson["status"], string> = {
+  available: "border-emerald-300 bg-emerald-50 text-emerald-950",
+  occupied: "border-[#00274c] bg-[#00274c] text-white",
+  cleaning: "border-amber-300 bg-[repeating-linear-gradient(135deg,#fffbeb_0,#fffbeb_10px,#fef3c7_10px,#fef3c7_20px)] text-amber-950",
+  down: "border-red-300 bg-red-50 text-red-950",
+};
+const DOT: Record<RoomJson["status"], string> = {
+  available: "bg-emerald-500",
+  occupied: "bg-[#00274c]",
+  cleaning: "bg-amber-400",
+  down: "bg-red-600",
+};
+const ICON: Record<RoomJson["status"], string> = { available: "●", occupied: "🩺", cleaning: "🧽", down: "⛔" };
