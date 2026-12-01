@@ -13,6 +13,16 @@ export type CheckInInput = {
   pain: number;
   bodyArea: string;
   bodyView: "front" | "back";
+  checkInFor?: "self" | "dependent";
+  caregiverRelationship?: "parent" | "guardian" | "other";
+  insuranceCoverage?: "not_provided" | "insured" | "self_pay" | "unsure";
+  insurancePlan?: "demo_commercial" | "demo_medicaid" | "demo_medicare" | "demo_other";
+  insuranceMemberId?: string;
+  insuranceGroupId?: string;
+  symptomOnset?: string;
+  allergies?: string;
+  medications?: string;
+  medicalHistory?: string;
 };
 
 export class CheckInError extends Error {
@@ -63,7 +73,28 @@ export function parseCheckIn(body: unknown): CheckInInput {
   if (typeof pain !== "number" || !Number.isInteger(pain) || pain < 0 || pain > 10) {
     throw new CheckInError("Pain scale is a whole number from 0 to 10.");
   }
-  return { name, dob, phone, reason, symptoms, pain, bodyArea, bodyView };
+  const checkInFor = record.checkInFor === "dependent" ? "dependent" : "self";
+  const relationship = record.caregiverRelationship;
+  const caregiverRelationship = checkInFor === "dependent" && (relationship === "parent" || relationship === "guardian" || relationship === "other") ? relationship : undefined;
+  if (checkInFor === "dependent" && !caregiverRelationship) throw new CheckInError("Choose your relationship to the patient.");
+  const coverage = record.insuranceCoverage;
+  const insuranceCoverage = coverage === "insured" || coverage === "self_pay" || coverage === "unsure" ? coverage : "not_provided";
+  const plan = record.insurancePlan;
+  const insurancePlan = insuranceCoverage === "insured" && (plan === "demo_commercial" || plan === "demo_medicaid" || plan === "demo_medicare" || plan === "demo_other") ? plan : undefined;
+  function demoNumber(value: unknown, label: string) {
+    if (value == null || value === "") return undefined;
+    if (typeof value !== "string" || !/^DEMO-[A-Z0-9]{1,16}$/.test(value)) throw new CheckInError(label + " must use a fictional DEMO- identifier.");
+    return value;
+  }
+  const insuranceMemberId = insuranceCoverage === "insured" ? demoNumber(record.insuranceMemberId, "Member ID") : undefined;
+  const insuranceGroupId = insuranceCoverage === "insured" ? demoNumber(record.insuranceGroupId, "Group number") : undefined;
+  const allowedOnsets = ["today","1-2 days","3-7 days","over a week","unsure"];
+  const symptomOnset = typeof record.symptomOnset === "string" && allowedOnsets.includes(record.symptomOnset) ? record.symptomOnset : undefined;
+  function optionalNote(value: unknown) {
+    if (typeof value !== "string") return undefined;
+    return value.trim().slice(0,500) || undefined;
+  }
+  return { name, dob, phone, reason, symptoms, pain, bodyArea, bodyView, checkInFor, caregiverRelationship, insuranceCoverage, insurancePlan, insuranceMemberId, insuranceGroupId, symptomOnset, allergies: optionalNote(record.allergies), medications: optionalNote(record.medications), medicalHistory: optionalNote(record.medicalHistory) };
 }
 
 function stringField(value: unknown, label: string): string {
@@ -74,7 +105,7 @@ function stringField(value: unknown, label: string): string {
 }
 
 function symptomSummary(input: CheckInInput): string {
-  return `${input.reason} Symptoms: ${input.symptoms.join("; ")}. Pain ${input.pain}/10.`;
+  return `${input.reason} Symptoms: ${input.symptoms.join("; ")}. Pain ${input.pain}/10.${input.symptomOnset ? " Onset: "+input.symptomOnset+"." : ""}`;
 }
 
 async function uniqueCheckInCode(): Promise<string> {
@@ -125,6 +156,16 @@ export async function createCheckIn(input: CheckInInput) {
       phone: input.phone,
       reason: input.reason,
       symptom_checklist: input.symptoms,
+      check_in_for: input.checkInFor ?? "self",
+      caregiver_relationship: input.caregiverRelationship ?? null,
+      insurance_coverage: input.insuranceCoverage ?? "not_provided",
+      insurance_plan: input.insurancePlan ?? null,
+      insurance_member_id: input.insuranceMemberId ?? null,
+      insurance_group_id: input.insuranceGroupId ?? null,
+      symptom_onset: input.symptomOnset ?? null,
+      allergies: input.allergies ?? null,
+      medications: input.medications ?? null,
+      medical_history: input.medicalHistory ?? null,
       pain: input.pain,
     },
   });

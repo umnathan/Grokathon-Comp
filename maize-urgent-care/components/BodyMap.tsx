@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { PointerEvent } from "react";
+import { bodyRegionLabel, type Language, translatePatient } from "./PatientLanguage";
 
 type Part = { id: string; label: string; x: number; y: number; z: number; rx: number; ry: number; rz: number; side?: "front" | "back" };
 const parts: Part[] = [
@@ -104,12 +105,14 @@ function meshAt(rotation:number) {
   })).filter(p=>p!==null).sort((a,b)=>a.depth-b.depth);
 }
 
-export function BodyMap({view,selected,onSelect,onViewChange}: {
+export function BodyMap({view,selected,onSelect,onViewChange,language="en"}: {
+  language?: Language;
   view: "front" | "back";
   selected: string | null;
   onSelect: (id: string) => void;
   onViewChange: (view: "front" | "back") => void;
 }) {
+  const tr=(value:string)=>translatePatient(value,language);
   const [rotation,setRotation] = useState(view === "front" ? 0 : 180);
   const drag = useRef<{x:number; angle:number; moved:boolean} | null>(null);
   const lastDrag = useRef(false);
@@ -138,16 +141,16 @@ export function BodyMap({view,selected,onSelect,onViewChange}: {
     lastDrag.current=drag.current?.moved ?? false;
     drag.current=null;
   }
-  const selectedLabel=parts.find(p=>p.id===selected)?.label ?? (selected==="general"?"General / no specific location":null);
+  const selectedLabel=selected?bodyRegionLabel(selected,language,parts.find(p=>p.id===selected)?.label??(selected==="general"?"General / no specific location":undefined)):null;
   return (
     <div>
       <div className="flex flex-wrap justify-center gap-2">
         {[["Front",0],["Right side",90],["Back",180],["Left side",270]].map(([label,value])=>(
-          <button key={label} type="button" onClick={()=>rotate(Number(value))} className="rounded-full border border-[#00274C]/20 px-3 py-2 text-xs font-semibold">{label}</button>
+          <button key={label} type="button" onClick={()=>rotate(Number(value))} className="rounded-full border border-[#00274C]/20 px-3 py-2 text-xs font-semibold">{tr(String(label))}</button>
         ))}
       </div>
       <div className="mt-3 rounded-2xl bg-gradient-to-b from-slate-100 to-white p-2">
-        <svg viewBox="0 0 240 370" className="mx-auto h-[380px] w-full max-w-[270px] sm:h-[480px] sm:max-w-[340px] lg:h-[520px] lg:max-w-[380px] touch-none select-none cursor-grab active:cursor-grabbing" aria-label="Rotatable body model. Drag horizontally to rotate, or select a body region below."
+        <svg viewBox="0 0 240 370" className="mx-auto h-[380px] w-full max-w-[270px] sm:h-[480px] sm:max-w-[340px] lg:h-[520px] lg:max-w-[380px] touch-none select-none cursor-grab active:cursor-grabbing" aria-label={tr("Rotatable body model. Drag horizontally to rotate, or select a body region below.")}
           onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onPointerLeave={()=>{if(!drag.current?.moved)drag.current=null;}}>
           <ellipse cx="120" cy="359" rx="43" ry="5" fill="#00274C" opacity=".09"/>
           {mesh.map(p=>{
@@ -156,21 +159,21 @@ export function BodyMap({view,selected,onSelect,onViewChange}: {
             const fill=active?"rgb("+Math.round(202+53*p.light)+","+Math.round(153+50*p.light)+",22)":"rgb("+shade+","+Math.min(255,shade+10)+","+Math.min(255,shade+23)+")";
             return <polygon key={p.key} points={p.points} fill={fill} stroke={fill} strokeWidth=".65"
               onClick={()=>{if(!lastDrag.current)onSelect(p.region);}} className="cursor-pointer">
-              <title>{parts.find(part=>part.id===p.region)?.label ?? p.region}</title>
+              <title>{bodyRegionLabel(p.region,language,parts.find(part=>part.id===p.region)?.label)}</title>
             </polygon>;
           })}
         </svg>
-        <p className="text-center text-xs text-[#00274C]/70">Drag left or right to rotate · Tap to select</p>
+        <p className="text-center text-xs text-[#00274C]/70">{tr("Drag left or right to rotate · Tap to select")}</p>
       </div>
       <div className="mt-3 rounded-xl bg-[#00274C] px-4 py-3 text-sm text-white" aria-live="polite">
-        {selectedLabel ? "Selected: "+selectedLabel : "No region selected"}
+        {selectedLabel ? tr("Selected: ")+selectedLabel : tr("No region selected")}
       </div>
       <label className="mt-4 block text-sm font-semibold">
-        Or choose a precise location
+        {tr("Or choose a precise location")}
         <select value={selected ?? ""} onChange={e=>{const id=e.target.value;if(!id)return;const p=parts.find(part=>part.id===id);if(p?.side && p.side!==view)rotate(p.side==="back"?180:0);onSelect(id);}} className="mt-2 w-full rounded-xl border border-[#00274C]/20 bg-white px-3 py-3 text-sm">
-          <option value="">Select body region</option>
-          <option value="general">General symptoms / no specific location</option>
-          {parts.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
+          <option value="">{tr("Select body region")}</option>
+          <option value="general">{tr("General symptoms / no specific location")}</option>
+          {parts.map(p=><option key={p.id} value={p.id}>{bodyRegionLabel(p.id,language,p.label)}</option>)}
         </select>
       </label>
     </div>
