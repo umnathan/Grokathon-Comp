@@ -157,6 +157,7 @@ const dictionary: Record<string,string> = {
   "front": "Frente",
   "back": "Espalda"
 };
+export function translatePatient(value:string,language:Language) {return language==="es"?dictionary[value]??value:value;}
 export function usePatientLanguage() {
   const [language,setLanguage] = useState<Language>("en");
   useEffect(()=>{
@@ -166,7 +167,7 @@ export function usePatientLanguage() {
     setLanguage(value);
     try {localStorage.setItem("maize-language",value);} catch {}
   }
-  function tr(value:string) {return language==="es"?dictionary[value]??value:value;}
+  function tr(value:string) {return translatePatient(value,language);}
   return {language,chooseLanguage,tr};
 }
 export function LanguageSwitch({language,onChange}:{language:Language;onChange:(value:Language)=>void}) {
