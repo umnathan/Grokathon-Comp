@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import Link from "next/link";
 
 import { BodyMap } from "@/components/BodyMap";
 
@@ -11,6 +12,12 @@ const SYMPTOMS = [
   "Fever",
   "Headache",
   "Nausea",
+  "Vomiting",
+  "Diarrhea",
+  "Ear pain",
+  "Dizziness",
+  "Congestion",
+  "Painful urination",
   "Rash",
   "Sprain or twist",
   "exertional chest pain",
@@ -20,6 +27,7 @@ const SYMPTOMS = [
   "fainting",
   "suicidal",
   "Other",
+  "No additional symptoms",
 ];
 
 const SYMPTOM_LABELS: Record<string, string> = {
@@ -45,12 +53,18 @@ export function CheckInForm() {
   const [caregiverRelationship, setCaregiverRelationship] = useState("");
   const [insuranceCoverage, setInsuranceCoverage] = useState("not_provided");
   const [insurancePlan, setInsurancePlan] = useState("");
+  const [memberId, setMemberId] = useState("");
+  const [groupId, setGroupId] = useState("");
+  const [symptomOnset, setSymptomOnset] = useState("");
+  const [allergies, setAllergies] = useState("");
+  const [medications, setMedications] = useState("");
+  const [medicalHistory, setMedicalHistory] = useState("");
   const [otherSymptoms, setOtherSymptoms] = useState("");
   const [dob, setDob] = useState("");
   const [phone, setPhone] = useState("");
   const [reason, setReason] = useState("");
   const [symptoms, setSymptoms] = useState<string[]>([]);
-  const [pain, setPain] = useState(4);
+  const [pain, setPain] = useState(0);
   const [view, setView] = useState<"front" | "back">("front");
   const [bodyArea, setBodyArea] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,8 +72,14 @@ export function CheckInForm() {
 
   function toggleSymptom(item: string) {
     setSymptoms((current) =>
-      current.includes(item) ? current.filter((value) => value !== item) : [...current, item],
+      current.includes(item) ? current.filter((value) => value !== item) : item === "No additional symptoms" ? [item] : [...current.filter(value=>value!=="No additional symptoms"), item],
     );
+  }
+
+  function changeStep(next: number) {
+    setError(null);
+    setStep(next);
+    window.scrollTo({top:0,behavior:"instant"});
   }
 
   async function submit() {
@@ -83,6 +103,12 @@ export function CheckInForm() {
           caregiverRelationship,
           insuranceCoverage,
           insurancePlan,
+          insuranceMemberId: insuranceCoverage === "insured" && memberId ? "DEMO-"+memberId : undefined,
+          insuranceGroupId: insuranceCoverage === "insured" && groupId ? "DEMO-"+groupId : undefined,
+          symptomOnset,
+          allergies,
+          medications,
+          medicalHistory,
           pain,
           bodyArea,
           bodyView: view,
@@ -103,21 +129,21 @@ export function CheckInForm() {
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-4xl px-5 py-8 sm:px-8 lg:px-10 lg:py-12 text-[#00274C]">
-      <p className="text-xs font-semibold tracking-[0.18em]">MAIZE URGENT CARE</p>
+      <div className="flex items-center justify-between gap-4"><p className="text-xs font-semibold tracking-[0.18em]">MAIZE URGENT CARE</p><Link href="/" className="text-sm font-semibold underline underline-offset-4">← Home</Link></div>
       <h1 className="mt-3 font-serif text-3xl sm:text-4xl">Check in</h1>
       <p className="mt-2 text-sm text-[#00274C]/70">
-        Step {step + 1} of 3. This is not a diagnosis. If this is an emergency call 911.
+        Step {step + 1} of 4. This is not a diagnosis. If this is an emergency call 911.
       </p>
       <p className="mt-3 rounded-xl bg-[#FFCB05]/25 px-3 py-2 text-xs font-medium">Hackathon demo — use fictional patient details only. Do not enter real insurance or personal information.</p>
-      <ol className="mt-5 grid grid-cols-3 gap-2 text-xs" aria-label="Check-in progress">
-        {["Your details", "Symptoms", "Body map"].map((label, index) => (
+      <ol className="mt-5 grid grid-cols-4 gap-2 text-xs" aria-label="Check-in progress">
+        {["Your details", "Symptoms", "Body map", "Review"].map((label, index) => (
           <li key={label} aria-current={index === step ? "step" : undefined} className={`rounded-lg px-2 py-2 text-center ${index === step ? "bg-[#00274C] font-semibold text-white" : index < step ? "bg-[#FFCB05] font-medium" : "bg-white text-[#00274C]/70"}`}>{index + 1}. {label}</li>
         ))}
       </ol>
       <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#00274C]/10">
         <div
           className="h-full bg-[#FFCB05]"
-          style={{ width: `${((step + 1) / 3) * 100}%` }}
+          style={{ width: `${((step + 1) / 4) * 100}%` }}
         />
       </div>
 
@@ -144,6 +170,7 @@ export function CheckInForm() {
             <input
               type="date"
               value={dob}
+              max={new Date().toISOString().slice(0,10)}
               onChange={(event) => setDob(event.target.value)}
               className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
             />
@@ -152,10 +179,10 @@ export function CheckInForm() {
           <fieldset className="mt-2 border-t border-[#00274C]/15 pt-5 sm:col-span-2">
             <legend className="sr-only">Insurance information</legend>
             <h2 className="text-lg font-semibold">Insurance information <span className="text-xs font-normal text-[#00274C]/70">(optional)</span></h2>
-            <p className="mt-1 text-xs text-[#00274C]/70">Demo coverage only. No real policy numbers or insurance cards.</p>
+            <p className="mt-1 text-xs text-[#00274C]/70">Fictional coverage only. Use made-up member and group numbers, never your real insurance card.</p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-semibold">Coverage
-                <select value={insuranceCoverage} onChange={e=>{setInsuranceCoverage(e.target.value);setInsurancePlan("");}} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+                <select value={insuranceCoverage} onChange={e=>{setInsuranceCoverage(e.target.value);setInsurancePlan("");setMemberId("");setGroupId("");}} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
                   <option value="not_provided">Skip for now</option><option value="insured">I have insurance</option><option value="self_pay">Self-pay / uninsured</option><option value="unsure">Not sure</option>
                 </select>
               </label>
@@ -164,6 +191,15 @@ export function CheckInForm() {
                   <option value="">Choose plan type (optional)</option><option value="demo_commercial">Commercial / employer plan</option><option value="demo_medicaid">Medicaid</option><option value="demo_medicare">Medicare</option><option value="demo_other">Other plan</option>
                 </select>
               </label>:null}
+              {insuranceCoverage==="insured" ? <>
+                <label className="block text-sm font-semibold">Member ID (fictional)
+                  <div className="mt-1 flex items-center rounded-xl border border-[#00274C]/20 bg-white"><span className="pl-3 text-xs text-[#00274C]/60">DEMO-</span><input value={memberId} onChange={e=>setMemberId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,16))} placeholder="123456789" autoComplete="off" className="w-full min-w-0 rounded-xl px-2 py-3 font-normal"/></div>
+                </label>
+                <label className="block text-sm font-semibold">Group number (fictional)
+                  <div className="mt-1 flex items-center rounded-xl border border-[#00274C]/20 bg-white"><span className="pl-3 text-xs text-[#00274C]/60">DEMO-</span><input value={groupId} onChange={e=>setGroupId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,16))} placeholder="100200" autoComplete="off" className="w-full min-w-0 rounded-xl px-2 py-3 font-normal"/></div>
+                </label>
+                <button type="button" onClick={()=>{setMemberId("123456789");setGroupId("100200");}} className="text-sm font-semibold underline underline-offset-4 cursor-pointer sm:col-span-2 text-left">Use sample insurance numbers</button>
+              </>:null}
             </div>
           </fieldset>
         </section>
@@ -183,7 +219,7 @@ export function CheckInForm() {
           </label>
           <div>
             <p className="text-sm font-semibold">What symptoms are you experiencing?</p>
-            <p className="mt-1 text-xs text-[#00274C]/70">Select all that apply, or choose Other to describe something not listed.</p>
+            <p className="mt-1 text-xs text-[#00274C]/70">Select all that apply, choose Other, or select No additional symptoms if you already explained everything.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {SYMPTOMS.map((item) => {
                 const active = symptoms.includes(item);
@@ -208,6 +244,11 @@ export function CheckInForm() {
               <textarea value={otherSymptoms} onChange={e=>setOtherSymptoms(e.target.value)} rows={3} placeholder="Describe the symptoms in your own words" className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal" />
             </label>:null}
           </div>
+          <label className="block text-sm font-semibold">When did the symptoms start? (optional)
+            <select value={symptomOnset} onChange={e=>setSymptomOnset(e.target.value)} className="mt-2 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+              <option value="">Select duration</option><option value="today">Today</option><option value="1-2 days">1–2 days ago</option><option value="3-7 days">3–7 days ago</option><option value="over a week">More than a week ago</option><option value="unsure">Not sure</option>
+            </select>
+          </label>
           <div>
             <p className="text-sm font-semibold">Pain right now: {pain} / 10</p>
             <input
@@ -219,7 +260,17 @@ export function CheckInForm() {
               onChange={(event) => setPain(Number(event.target.value))}
               className="mt-3 w-full accent-[#00274C]"
             />
+            <div className="flex justify-between text-xs text-[#00274C]/70"><span>0 · No pain</span><span>10 · Worst pain</span></div>
           </div>
+          <details className="rounded-2xl border border-[#00274C]/15 p-4" open>
+            <summary className="cursor-pointer font-semibold">Medical background (optional)</summary>
+            <p className="mt-2 text-xs text-[#00274C]/70">Fictional details only. Leave blank if you prefer to discuss them with staff.</p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <Field label="Medication allergies" value={allergies} onChange={setAllergies} placeholder="None known, or list allergies" />
+              <Field label="Current medications" value={medications} onChange={setMedications} placeholder="Medication names, if any" />
+              <div className="sm:col-span-2"><Field label="Relevant medical history" value={medicalHistory} onChange={setMedicalHistory} placeholder="Conditions, recent procedures or other concerns" /></div>
+            </div>
+          </details>
         </section>
       ) : null}
 
@@ -232,6 +283,32 @@ export function CheckInForm() {
         </section>
       ) : null}
 
+      {step === 3 ? (
+        <section className="mt-8 space-y-4 rounded-3xl bg-white p-5 sm:p-8">
+          <h2 className="font-serif text-2xl">Review your check-in</h2>
+          <p className="text-sm text-[#00274C]/70">Make sure the fictional information is correct before sending it to the clinic.</p>
+          <div className="rounded-xl border border-[#00274C]/15 p-4">
+            <div className="flex justify-between"><h3 className="font-semibold">Patient details</h3><button type="button" onClick={()=>changeStep(0)} className="cursor-pointer text-sm font-semibold underline">Edit</button></div>
+            <p className="mt-2 break-words text-sm">{name} · {dob}</p><p className="text-sm">{phone}{checkInFor==="dependent"?" · caregiver ("+caregiverRelationship+")":""}</p>
+            <p className="mt-2 text-sm">Coverage: {insuranceCoverage==="insured"?"Insured (demo)":insuranceCoverage==="self_pay"?"Self-pay":insuranceCoverage==="unsure"?"Not sure":"Not provided"}</p>
+          </div>
+          <div className="rounded-xl border border-[#00274C]/15 p-4">
+            <div className="flex justify-between"><h3 className="font-semibold">Symptoms and history</h3><button type="button" onClick={()=>changeStep(1)} className="cursor-pointer text-sm font-semibold underline">Edit</button></div>
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm">{reason}</p>
+            <p className="mt-1 text-sm">{symptoms.map(item=>item==="Other"?otherSymptoms:item).join(", ")} · Pain {pain}/10</p>
+            {symptomOnset?<p className="mt-1 text-sm">Started: {symptomOnset}</p>:null}
+            {allergies?<p className="mt-1 break-words text-sm">Allergies: {allergies}</p>:null}
+            {medications?<p className="mt-1 break-words text-sm">Medications: {medications}</p>:null}
+            {medicalHistory?<p className="mt-1 break-words text-sm">History: {medicalHistory}</p>:null}
+          </div>
+          <div className="rounded-xl border border-[#00274C]/15 p-4">
+            <div className="flex justify-between"><h3 className="font-semibold">Body region</h3><button type="button" onClick={()=>changeStep(2)} className="cursor-pointer text-sm font-semibold underline">Edit</button></div>
+            <p className="mt-2 text-sm capitalize">{bodyArea?.replaceAll("-"," ") ?? "Not selected"}{bodyArea && bodyArea!=="general"?" · "+view:""}</p>
+          </div>
+          <p className="rounded-xl bg-[#FFCB05]/20 p-3 text-xs">This demonstration does not verify insurance, provide medical advice, or replace clinician review.</p>
+        </section>
+      ) : null}
+
       {error ? <p role="alert" className="mt-4 text-sm font-semibold text-[#8C2F00]">{error}</p> : null}
 
       <div className="mt-8 flex gap-3 sm:ml-auto sm:max-w-md">
@@ -241,19 +318,19 @@ export function CheckInForm() {
             disabled={pending}
             onClick={() => {
               setError(null);
-              setStep((value) => value - 1);
+              changeStep(step-1);
             }}
             className="rounded-full border border-[#00274C]/20 bg-white px-5 py-3 font-semibold hover:bg-slate-100 active:bg-slate-200 cursor-pointer select-none transition-[transform,background-color,box-shadow] duration-150 ease-out active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00274C] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:active:scale-100"
           >
             ← Back
           </button>
         ) : null}
-        {step < 2 ? (
+        {step < 3 ? (
           <button
             type="button"
             onClick={() => {
-              if (step === 0 && (!name.trim() || !dob || phone.replace(/\D/g, "").length < 7)) {
-                setError("Name, date of birth, and phone are required.");
+              if (step === 0 && (name.trim().length < 2 || !dob || dob > new Date().toISOString().slice(0,10) || phone.replace(/\D/g, "").length !== 10)) {
+                setError("Enter a patient name, valid date of birth, and 10-digit phone number.");
                 return;
               }
               if (step === 0 && checkInFor === "dependent" && !caregiverRelationship) {
@@ -269,7 +346,8 @@ export function CheckInForm() {
                 setError("Describe your other symptoms before continuing.");
                 return;
               }
-              setStep((value) => value + 1);
+              if (step === 2 && !bodyArea) { setError("Choose a body region or general symptoms."); return; }
+              changeStep(step+1);
             }}
             className="flex-1 rounded-full bg-[#00274C] px-5 py-3 font-semibold text-[#FFCB05] shadow-sm hover:bg-[#123d66] hover:shadow-md active:bg-[#001b35] active:shadow-none cursor-pointer select-none transition-[transform,background-color,box-shadow] duration-150 ease-out active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00274C] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:active:scale-100"
           >
