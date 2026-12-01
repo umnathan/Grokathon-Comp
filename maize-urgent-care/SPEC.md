@@ -28,6 +28,8 @@ Env var names, and no others:
 
 There is no `GROKBOT_SCHEDULE_WEBHOOK_URL`. Workflow 2 is the discharge URL only.
 
+**Seed ids.** The seed uses the stable ids exported from `lib/seedIds.ts`: `prov_syn_lee`, `prov_syn_patel` (Dr. Patel), `room_syn_1`..`room_syn_N` (including `room_syn_3`), `pat_syn_alex`, and other `pat_syn_*`. Scenario buttons depend on these.
+
 - **Grok Comp Bot 1** owns the patient side and Workflow 1.
 - **Grok Comp Bot 2** owns the staff side and Workflow 2, including scenarios and Clinic Pulse.
 
@@ -57,6 +59,8 @@ model IdempotencyRecord {
   createdAt      DateTime @default(now())
 }
 ```
+
+Staff actions (start, ack, override, edit, and the rest) do not receive an `Idempotency-Key` header. They mint deterministic keys through `withIdempotency<T>(key, scope, fn)` / `keyFromRequest(req, fallback?)`, for example `visit.started:{patientId}` and `redflag.acknowledged:{patientId}:{flag}`. The same replay rule applies. The event writer takes `idempotencyKey`.
 
 ### Local fallback
 
@@ -123,7 +127,7 @@ One row per check-in, not a long-lived chart. **Visit status is `Patient.status`
 | `acknowledgedAt` | DateTime, null | Null until acknowledged |
 | `createdAt` | DateTime | |
 
-Unique on `(patientId, flag)`. The call-next gate reads this table: any row with `acknowledgedAt` null blocks calling the next patient.
+Unique on `(patientId, flag)`. Call-next reads this table per patient: a row with `acknowledgedAt` null blocks calling that patient and blocks skipping past them (see Queue rules).
 
 ### Room
 
@@ -398,9 +402,11 @@ Grok must not set `called`. Grok may recommend who to call. The recommendation i
 | --- | --- | --- |
 | `available` | `occupied` | staff, call-next |
 | `occupied` | `cleaning` | Grok, in the discharge handler; or staff, on no-show or Mark left |
-| `cleaning` | `available` | Grok, in that same discharge handler after `cleaning`; or staff, on the no-show button after that cleaning step, and on `PATCH /api/rooms/:id` |
+| `cleaning` | `available` | Grok, in that same discharge handler after `cleaning`; or staff, on no-show or Mark left after that cleaning step, and on `PATCH /api/rooms/:id` |
 | `available`, `occupied`, `cleaning` | `down` | staff, "Room 3 down" |
 | `down` | `available` | staff |
+
+Mark left uses the same room path as no-show: `occupied` → `cleaning` → `available`.
 
 ### Providers
 
@@ -411,11 +417,13 @@ Grok must not set `called`. Grok may recommend who to call. The recommendation i
 | From | To | Who |
 | --- | --- | --- |
 | `available` | `with_patient` | staff, call-next |
-| `with_patient` | `available` | system, when staff complete the visit, unless status is `late` or `off` |
+| `with_patient` | `available` | system, when staff complete the visit, on no-show, or on Mark left, unless the provider is `late` or `off` |
 | `available`, `with_patient` | `late` | staff, "Dr. Lee 30 min late" |
 | `late` | `available` | staff |
 | `available`, `with_patient`, `late` | `off` | staff |
 | `off` | `available` | staff |
+
+On no-show and on Mark left, the provider goes `with_patient` → `available`, unless the provider is `late` or `off`.
 
 A `late` provider stays the assigned clinician until staff approve `reassign_provider`.
 
@@ -672,7 +680,7 @@ x-grokbot: discharge
 The handler, in order:
 
 1. Saves `avsDraft` and `dischargeInstructions`. Writes `avs.drafted` and `followup.suggested`. Does not set `avsFinal`.
-2. Sets that room to `cleaning`, writes `room.cleaning`, then sets it to `available`, writes `room.available`. Final room status is `available`. Skips both steps when `room_id` is null.
+2. Sets that room to `cleaning`, writes `room.cleaning`, then sets it to `available`, writes `room.available`, and clears `Patient.roomId`. Final room status is `available`. Skips both room steps when `room_id` is null.
 3. Inserts the tasks. Does not book the follow-up.
 4. Ignores `call_next_recommendation.apply`. It stores the reason for Clinic Pulse and does not change any patient to `called`.
 
@@ -716,13 +724,13 @@ The callback, or the fallback, sets `Visit.gettingWorse` to true and writes `fol
 | Set ESI, label, rationale, wait estimate, and `esiSource`. Set `esiLevelOriginal` once. Keep `isDiagnosis` false | — |
 | Set status to `waiting` or `escalated`, and create unacknowledged `RedFlagAcknowledgement` rows | Escalate beyond notifying (tell the patient to leave, contact emergency services for them, or otherwise change care). Task `escalate_beyond_notify` |
 | Rewrite `statusPageText` | A message with `changesCare` true. Task `send_care_message` |
-| Recommend who to call next, as text only | Calling the next patient. **Blocked until every red flag is acknowledged.** Grok cannot clear the block and cannot set `called` |
+| Recommend who to call next, as text only | Calling the next patient. **Per-patient gate in Queue rules:** staff cannot skip an unacknowledged red-flag patient, and that patient is not called until the flag is acknowledged. Grok cannot clear the block and cannot set `called` |
 | On discharge, save the AVS draft and instructions, set the room `cleaning` then `available`, and draft a follow-up slot | Publish the summary (`publish_avs`). Book, cancel, or reschedule (`book_followup`, `cancel_visit`, `reschedule_followup`) |
 | Send a follow-up check-in that only asks how they are (`changesCare` false) | — |
 | On a worse reply, set `gettingWorse` | Any further outreach that changes care |
 | On a scenario callback, update status-page text and fill Clinic Pulse | Reassign a provider (`reassign_provider`) or any scenario step that changes who sees the patient |
 
-Calling the next patient is blocked until every `RedFlagAcknowledgement.acknowledgedAt` is set. Grok's recommendation does not lift that block. Bots do not call approve, reject, or call-next. A bearer token on those routes returns `403`.
+Call-next uses the per-patient red-flag gate in Queue rules. Grok's recommendation does not lift that gate. Bots do not call approve, reject, or call-next. A bearer token on those routes returns `403`.
 
 ## 7. Queue rules
 
@@ -732,26 +740,19 @@ Board order, top to bottom:
 2. Patients with red flags that are all acknowledged.
 3. Everyone else.
 
-Inside each group: `esiLevel` ascending (1 first; null last), then `arrivedAt` ascending.
+Inside each group: `esiLevel` ascending (1 first; null last), then `arrivedAt` ascending. The pin is visual. Call-next does not use it.
 
-`POST /api/rooms/call-next` is staff only. It selects the first patient in that order whose status is `waiting` or `escalated`, then the `available` room with the lowest name, then a provider whose status is `available`. A provider already assigned to that patient stays assigned when their status is `available` or `late`. If no such provider exists, return `409` with `{ "error": "no_provider_available", "message": "No provider is available. Call next was not applied." }` and write nothing.
+`POST /api/rooms/call-next` is staff only. It ranks patients whose status is `waiting` or `escalated` by `esiLevel` ascending (1 first; null last), then `arrivedAt` ascending, then the `available` room with the lowest name, then a provider whose status is `available`. A provider already assigned to that patient stays assigned when their status is `available` or `late`. If no such provider exists, return `409` with `{ "error": "no_provider_available", "message": "No provider is available. Call next was not applied." }` and write nothing.
 
 Before it changes any row:
 
-- If any `RedFlagAcknowledgement.acknowledgedAt` is null, return `409` and write nothing.
+- The patient who would be called is the first in that rank with no unacknowledged red flag. If an unacknowledged red-flag patient ranks above that patient, return `409` and write nothing. Staff cannot skip past them. Patients who rank above every unacknowledged red-flag patient can still be called. An unacknowledged red-flag patient is never called until someone acknowledges the flag. `blockingPatientIds` lists the unacknowledged red-flag patients who rank above the one who would be called. When every ranked patient has an unacknowledged flag, the list is all of them.
 
 ```json
 {
   "error": "red_flags_unacknowledged",
-  "message": "Calling the next patient is blocked until every red flag is acknowledged.",
-  "unacknowledged": [
-    {
-      "patientId": "pat_syn_alex",
-      "flag": "exertional chest pain",
-      "acknowledgedBy": null,
-      "acknowledgedAt": null
-    }
-  ]
+  "message": "An unacknowledged red-flag patient ranks above the patient who would be called next. Staff cannot skip past them. Call next was not applied.",
+  "blockingPatientIds": ["pat_syn_alex"]
 }
 ```
 
@@ -809,7 +810,7 @@ After `publish_avs` is approved, `avs` is `avsFinal` and the status line may say
 | `POST /api/rooms/call-next` | Bot 2 | Staff only. Queue rules. `409` bodies above. Bearer from Grok is `403` |
 | `POST /api/staff/patients/:id/start` | Bot 2 | `called` → `in_progress`. Event `visit.started` |
 | `POST /api/staff/patients/:id/complete` | Bot 2 | `in_progress` → `completed`, then Workflow 2 or `lib/discharge.ts` |
-| `POST /api/staff/patients/:id/left` | Bot 2 | Sets `left` and `leftReason` |
+| `POST /api/staff/patients/:id/left` | Bot 2 | Sets `left` and `leftReason`. Same room and provider cleanup as no-show. Does not fire Workflow 2 |
 | `GET /api/rooms` | Bot 2 | List rooms |
 | `POST /api/rooms` | Bot 2 | Add a room |
 | `PATCH /api/rooms/:id` | Bot 2 | Staff room status. `cleaning` → `available` here is a manual repair, not call-next |
@@ -894,7 +895,53 @@ Scenario POST for "Dr. Lee 30 min late":
 }
 ```
 
-`room.down` and `patient.no_show` keep the same pulse fields (`issue`, `why_it_matters`, `recommended_action`, `expected_benefit`) plus the room or patient object from the previous revision of this spec.
+The Dr. Lee late scenario inserts a pending `reassign_provider` task.
+
+`room.down` and `patient.no_show` keep the same pulse fields (`issue`, `why_it_matters`, `recommended_action`, `expected_benefit`) plus a room or patient object.
+
+Scenario POST for "Room 3 down":
+
+```json
+{
+  "event": "room.down",
+  "idempotency_key": "room.down:room_syn_3",
+  "occurred_at": "2026-12-02T14:41:00-05:00",
+  "callback_url": "https://maize-urgent-care.example/api/clinic/scenario-result",
+  "issue": "Room 3 is down",
+  "why_it_matters": "That room cannot take the next patient until it is available again.",
+  "recommended_action": "Call the next patient into another available room with the same provider.",
+  "expected_benefit": "The queue keeps moving while Room 3 is out.",
+  "room": {
+    "id": "room_syn_3",
+    "name": "Room 3",
+    "status": "down",
+    "down_reason": "Exam light failed (synthetic demo)"
+  }
+}
+```
+
+`down_reason` is `Room.downReason`. The `room.down` event payload `reason` is that same string.
+
+Scenario POST for "Patient no-show":
+
+```json
+{
+  "event": "patient.no_show",
+  "idempotency_key": "patient.no_show:pat_syn_alex",
+  "occurred_at": "2026-12-02T14:50:00-05:00",
+  "callback_url": "https://maize-urgent-care.example/api/clinic/scenario-result",
+  "issue": "Alex Rivera (synthetic) did not arrive when called",
+  "why_it_matters": "Room 2 was held, and the next patient is still waiting.",
+  "recommended_action": "Call the next waiting patient into the free room.",
+  "expected_benefit": "The room is free for the next patient.",
+  "patient": {
+    "id": "pat_syn_alex",
+    "name": "Alex Rivera (synthetic)",
+    "status": "left",
+    "left_reason": "no_show"
+  }
+}
+```
 
 Clinic Pulse is a read model over the newest relevant scenario event and its pending task. It reads `Provider.status` and `lateMinutes`, `Room.status`, `Patient.status` and `leftReason`, `RedFlagAcknowledgement`, and `Task.status`.
 
@@ -906,7 +953,7 @@ Clinic Pulse is a read model over the newest relevant scenario event and its pen
 | Approval needed | `Task.requiresApproval`. False when there is no task |
 | Expected benefit | `Task.expectedBenefit`, else `Event.payload.expected_benefit` |
 
-An approved or rejected task drops off the pulse. Rejecting a reassignment does not set the provider back to `available`.
+An approved or rejected task drops off the pulse. Rejecting a reassignment does not set the provider back to `available`. A scenario with no pending task drops off the pulse when it resolves (for example, staff set a `down` room back to `available`).
 
 Synthetic pulse after "Dr. Lee 30 min late":
 
