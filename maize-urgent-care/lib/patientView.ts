@@ -58,11 +58,13 @@ export async function loadPatientStatus(id: string) {
   const index = queue.findIndex((row) => row.id === patient.id);
   const queuePosition = index === -1 ? null : index + 1;
 
+  const feedbackSubmitted = Boolean(await prisma.event.findUnique({where:{idempotencyKey:"patient.feedback:"+id},select:{id:true}}));
   const approved = Boolean(patient.visit?.avsApprovedAt && patient.visit.avsFinal);
   const timeline = buildTimeline(patient.status);
 
   return {
     id: patient.id,
+    feedbackSubmitted,
     name: patient.name,
     checkInCode: patient.checkInCode,
     arrivedAt: patient.arrivedAt.toISOString(),

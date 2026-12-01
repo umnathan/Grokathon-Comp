@@ -189,6 +189,8 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         {typeof intakeData.allergies==="string" ? <Fact label="Reported allergies" value={intakeData.allergies} wide /> : null}
         {typeof intakeData.medications==="string" ? <Fact label="Reported medications" value={intakeData.medications} wide /> : null}
         {typeof intakeData.medical_history==="string" ? <Fact label="Reported medical history" value={intakeData.medical_history} wide /> : null}
+        {typeof intakeData.emergency_name==="string"?<Fact label="Emergency contact (demo)" value={[intakeData.emergency_name,intakeData.emergency_phone,intakeData.emergency_relationship].filter(v=>typeof v==="string").join(" · ")} wide/>:null}
+        {typeof intakeData.preferred_pharmacy==="string"?<Fact label="Preferred pharmacy (demo)" value={intakeData.preferred_pharmacy} wide/>:null}
         <Fact label="Age" value={patient.age == null ? "Not given" : String(patient.age)} />
         <Fact label="Arrived" value={`${formatWhen(patient.arrivedAt)} ET`} />
         <Fact
