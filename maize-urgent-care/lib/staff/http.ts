@@ -4,12 +4,19 @@ import { idempotencyKeysDisagree, keyFromRequest, withIdempotency } from "@/lib/
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly extra: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    extra: Record<string, unknown> = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.extra = extra;
   }
 }
 
@@ -22,7 +29,10 @@ export function json(body: unknown, status = 200): Response {
 
 export function errorResponse(error: unknown): Response {
   if (error instanceof ApiError) {
-    return json({ error: error.code, message: error.message }, error.status);
+    return json(
+      { error: error.code, message: error.message, ...error.extra },
+      error.status,
+    );
   }
   console.error(error);
   return json(
@@ -37,6 +47,29 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
   } catch (error) {
     return errorResponse(error);
   }
+}
+
+/** Staff routes that Grok must not call: call-next, approve, and reject. */
+export function rejectIfBearer(req: Request): void {
+  const header = req.headers.get("authorization") ?? "";
+  if (/^Bearer\s+\S+/i.test(header)) {
+    throw new ApiError(403, "bot_not_allowed", "A bearer token cannot call this staff route.");
+  }
+}
+
+export async function readOptionalJson(req: Request): Promise<Record<string, unknown>> {
+  const text = await req.text();
+  if (text.trim() === "") return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw new ApiError(400, "invalid_body", "Request body must be JSON.");
+  }
+  if (parsed == null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new ApiError(400, "invalid_body", "Request body must be a JSON object.");
+  }
+  return parsed as Record<string, unknown>;
 }
 
 export async function readJson(req: Request): Promise<Record<string, unknown>> {

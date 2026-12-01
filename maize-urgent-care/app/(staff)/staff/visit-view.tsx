@@ -5,11 +5,39 @@ import { useEffect, useState } from "react";
 
 import type { StaffEventJson, StaffPatientResponse } from "@/lib/staff/boardOrder";
 
+import { sendJson } from "./api-client";
 import { asRecord, formatWhen, statusLabel } from "./format";
+
+type VisitJson = {
+  id: string;
+  avsDraft: string | null;
+  avsFinal: string | null;
+  avsApprovedAt: string | null;
+  avsApprovedBy: string | null;
+  dischargeInstructions: string | null;
+  followUpSuggestedAt: string | null;
+  followUpBookedAt: string | null;
+  tasks: Array<{
+    id: string;
+    type: string;
+    status: string;
+    title: string;
+    rationale: string;
+    recommendedAction: string;
+    expectedBenefit: string;
+  }>;
+};
 
 export function VisitDetail({ patientId }: { patientId: string }) {
   const [detail, setDetail] = useState<StaffPatientResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [visit, setVisit] = useState<VisitJson | null>(null);
+  const [draft, setDraft] = useState("");
+  const [note, setNote] = useState("Approved by front desk (synthetic).");
+  const [leftReason, setLeftReason] = useState("walked_out");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     let ignore = false;
@@ -38,7 +66,43 @@ export function VisitDetail({ patientId }: { patientId: string }) {
       ignore = true;
       clearInterval(timer);
     };
-  }, [patientId]);
+  }, [patientId, reloadToken]);
+
+  useEffect(() => {
+    const visitId = detail?.patient.visitId;
+    if (!visitId) return;
+    let ignore = false;
+    async function loadVisitRecord() {
+      const response = await fetch(`/api/visits/${visitId}`, { cache: "no-store" });
+      if (!response.ok || ignore) return;
+      const record = (await response.json()) as VisitJson;
+      setVisit(record);
+      if (record.avsDraft) setDraft(record.avsDraft);
+    }
+    void loadVisitRecord();
+    const timer = setInterval(() => void loadVisitRecord(), 3000);
+    return () => {
+      ignore = true;
+      clearInterval(timer);
+    };
+  }, [detail?.patient.visitId, reloadToken]);
+
+  useEffect(() => {
+    if (visit?.avsDraft != null) setDraft(visit.avsDraft);
+  }, [visit?.avsDraft]);
+
+  async function run(key: string, url: string, method: "POST" | "PATCH", body: unknown) {
+    setPending(key);
+    setActionError(null);
+    try {
+      await sendJson(url, method, body);
+      setReloadToken((value) => value + 1);
+    } catch (action) {
+      setActionError(action instanceof Error ? action.message : "That action did not apply.");
+    } finally {
+      setPending(null);
+    }
+  }
 
   if (error && !detail) {
     return (
@@ -71,8 +135,43 @@ export function VisitDetail({ patientId }: { patientId: string }) {
       </p>
       <h1 className="mt-3 text-2xl font-semibold">{patient.name}</h1>
       <p className="mt-2 text-sm text-[#00274c]/75">
-        Read only. Acknowledge a red flag or change ESI on the live board. Refreshes every 3 seconds.
+        Red flags and ESI stay on the live board. This page starts, completes, and closes the visit.
+        The summary stays hidden from the patient until it is approved. Refreshes every 3 seconds.
       </p>
+      <VisitActions
+        patientId={patient.id}
+        status={patient.status}
+        pending={pending}
+        leftReason={leftReason}
+        onLeftReason={setLeftReason}
+        onRun={(key, url, body) => void run(key, url, "POST", body)}
+      />
+      {actionError ? (
+        <p className="mt-3 text-sm" role="alert">
+          {actionError}
+        </p>
+      ) : null}
+      {visit ? (
+        <AvsPanel
+          visit={visit}
+          draft={draft}
+          note={note}
+          pending={pending}
+          onDraft={setDraft}
+          onNote={setNote}
+          onSave={() =>
+            void run("avs", `/api/visits/${visit.id}`, "PATCH", { avsDraft: draft })
+          }
+          onDecide={(taskId, decision) =>
+            void run(
+              `${decision}:${taskId}`,
+              `/api/tasks/${taskId}/${decision}`,
+              "POST",
+              { note, decidedBy: "Front desk (synthetic)" },
+            )
+          }
+        />
+      ) : null}
 
       <dl className="mt-6 grid gap-4 rounded-2xl border border-[#00274c]/15 bg-white p-5 sm:grid-cols-2">
         <Fact label="Status" value={statusLabel(patient.status)} />
@@ -192,6 +291,198 @@ function eventSummary(event: StaffEventJson): string {
   }
   return "Recorded.";
 }
+
+function VisitActions({
+  patientId,
+  status,
+  pending,
+  leftReason,
+  onLeftReason,
+  onRun,
+}: {
+  patientId: string;
+  status: string;
+  pending: string | null;
+  leftReason: string;
+  onLeftReason: (value: string) => void;
+  onRun: (key: string, url: string, body: unknown) => void;
+}) {
+  const canLeave = ["checked_in", "triaging", "waiting", "called", "escalated", "in_progress"].includes(
+    status,
+  );
+  if (status !== "called" && status !== "in_progress" && !canLeave) return null;
+  return (
+    <div className="mt-4 flex flex-wrap items-end gap-3">
+      {status === "called" ? (
+        <button
+          type="button"
+          className={blueButton}
+          disabled={pending !== null}
+          onClick={() => onRun("start", `/api/staff/patients/${patientId}/start`, {})}
+        >
+          {pending === "start" ? "Starting…" : "Start visit"}
+        </button>
+      ) : null}
+      {status === "in_progress" ? (
+        <button
+          type="button"
+          className={blueButton}
+          disabled={pending !== null}
+          onClick={() => onRun("complete", `/api/staff/patients/${patientId}/complete`, {})}
+        >
+          {pending === "complete" ? "Completing…" : "Complete visit"}
+        </button>
+      ) : null}
+      {canLeave ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onRun("left", `/api/staff/patients/${patientId}/left`, { leftReason });
+          }}
+        >
+          <label className="text-sm font-medium">
+            Mark left
+            <select
+              className={`${fieldClass} mt-1 block`}
+              value={leftReason}
+              onChange={(event) => onLeftReason(event.target.value)}
+            >
+              <option value="walked_out">Walked out</option>
+              <option value="no_show">No-show</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <button type="submit" className={outlineButton} disabled={pending !== null}>
+            {pending === "left" ? "Saving…" : "Mark left"}
+          </button>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
+function AvsPanel({
+  visit,
+  draft,
+  note,
+  pending,
+  onDraft,
+  onNote,
+  onSave,
+  onDecide,
+}: {
+  visit: VisitJson;
+  draft: string;
+  note: string;
+  pending: string | null;
+  onDraft: (value: string) => void;
+  onNote: (value: string) => void;
+  onSave: () => void;
+  onDecide: (taskId: string, decision: "approve" | "reject") => void;
+}) {
+  const openTasks = visit.tasks.filter(
+    (task) =>
+      task.status === "pending" &&
+      (task.type === "publish_avs" || task.type === "book_followup"),
+  );
+  return (
+    <section className="mt-6 rounded-2xl border border-[#00274c]/15 bg-white p-5">
+      <h2 className="text-lg font-semibold">After-visit summary</h2>
+      <p className="mt-1 text-sm text-[#00274c]/70">
+        This is not a diagnosis. If this is an emergency call 911.
+      </p>
+      {visit.avsApprovedAt ? (
+        <p className="mt-3 text-sm leading-relaxed">{visit.avsFinal}</p>
+      ) : visit.avsDraft ? (
+        <form
+          className="mt-3 space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSave();
+          }}
+        >
+          <label className="block text-sm font-medium">
+            Draft
+            <textarea
+              className={`${fieldClass} mt-1 min-h-28 w-full`}
+              value={draft}
+              onChange={(event) => onDraft(event.target.value)}
+            />
+          </label>
+          <button type="submit" className={outlineButton} disabled={pending === "avs"}>
+            {pending === "avs" ? "Saving…" : "Save draft"}
+          </button>
+        </form>
+      ) : (
+        <p className="mt-3 text-sm text-[#00274c]/70">
+          The summary appears here after the visit is completed.
+        </p>
+      )}
+      {visit.dischargeInstructions ? (
+        <p className="mt-3 text-sm">
+          <span className="font-semibold">Instructions. </span>
+          {visit.dischargeInstructions}
+        </p>
+      ) : null}
+      {visit.followUpSuggestedAt ? (
+        <p className="mt-2 text-sm">
+          <span className="font-semibold">Suggested follow-up. </span>
+          {formatWhen(visit.followUpSuggestedAt)} ET
+          {visit.followUpBookedAt ? ` · booked ${formatWhen(visit.followUpBookedAt)} ET` : ""}
+        </p>
+      ) : null}
+      {openTasks.length > 0 ? (
+        <div className="mt-4 space-y-3">
+          <label className="block text-sm font-medium">
+            Decision note
+            <input
+              className={`${fieldClass} mt-1 w-full`}
+              value={note}
+              onChange={(event) => onNote(event.target.value)}
+            />
+          </label>
+          {openTasks.map((task) => (
+            <article key={task.id} className="rounded-xl bg-[#f6f4ef] p-4">
+              <h3 className="font-semibold">{task.title}</h3>
+              <p className="mt-1 text-sm">{task.rationale}</p>
+              <p className="mt-2 text-sm">
+                <span className="font-semibold">Do this. </span>
+                {task.recommendedAction}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={blueButton}
+                  disabled={pending !== null}
+                  onClick={() => onDecide(task.id, "approve")}
+                >
+                  {pending === `approve:${task.id}` ? "Approving…" : "Approve"}
+                </button>
+                <button
+                  type="button"
+                  className={outlineButton}
+                  disabled={pending !== null}
+                  onClick={() => onDecide(task.id, "reject")}
+                >
+                  {pending === `reject:${task.id}` ? "Rejecting…" : "Reject"}
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+const fieldClass =
+  "rounded-lg border border-[#00274c]/20 bg-white px-3 py-2 text-sm text-[#00274c]";
+const blueButton =
+  "rounded-full bg-[#00274c] px-4 py-2 text-sm font-semibold text-[#ffcb05] disabled:opacity-60";
+const outlineButton =
+  "rounded-full border border-[#00274c] bg-white px-4 py-2 text-sm font-semibold text-[#00274c] disabled:opacity-60";
 
 function show(value: unknown): string {
   if (value == null || value === "") return "unset";
