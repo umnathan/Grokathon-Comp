@@ -4,6 +4,10 @@ Maize Urgent Care is an AI-run urgent care front desk for the AIET x SpaceXSI Gr
 
 **Doctors treat patients. Grok Bot runs everything else.**
 
+## Contract
+
+Humans and both Grok Bots build against [SPEC.md](SPEC.md). That file is the source of truth for the data model, status strings, events, webhooks, and what Grok may do without staff approval.
+
 ## Patient app
 
 Phone check-in with a tap-where-it-hurts body map (`react-body-highlighter`), smart symptom questions, and a live status page (place in line, wait, room ready).
