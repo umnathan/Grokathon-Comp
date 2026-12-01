@@ -147,7 +147,7 @@ export function BodyMap({view,selected,onSelect,onViewChange}: {
         ))}
       </div>
       <div className="mt-3 rounded-2xl bg-gradient-to-b from-slate-100 to-white p-2">
-        <svg viewBox="0 0 240 370" className="mx-auto h-[380px] w-full max-w-[270px] touch-none select-none cursor-grab active:cursor-grabbing" aria-label="Rotatable body model. Drag horizontally to rotate, or select a body region below."
+        <svg viewBox="0 0 240 370" className="mx-auto h-[380px] w-full max-w-[270px] sm:h-[480px] sm:max-w-[340px] lg:h-[520px] lg:max-w-[380px] touch-none select-none cursor-grab active:cursor-grabbing" aria-label="Rotatable body model. Drag horizontally to rotate, or select a body region below."
           onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onPointerLeave={()=>{if(!drag.current?.moved)drag.current=null;}}>
           <ellipse cx="120" cy="359" rx="43" ry="5" fill="#00274C" opacity=".09"/>
           {mesh.map(p=>{
