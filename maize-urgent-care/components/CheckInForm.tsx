@@ -19,6 +19,7 @@ const SYMPTOMS = [
   "severe bleeding",
   "fainting",
   "suicidal",
+  "Other",
 ];
 
 const SYMPTOM_LABELS: Record<string, string> = {
@@ -40,6 +41,11 @@ export function CheckInForm() {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
+  const [checkInFor, setCheckInFor] = useState<"self" | "dependent">("self");
+  const [caregiverRelationship, setCaregiverRelationship] = useState("");
+  const [insuranceCoverage, setInsuranceCoverage] = useState("not_provided");
+  const [insurancePlan, setInsurancePlan] = useState("");
+  const [otherSymptoms, setOtherSymptoms] = useState("");
   const [dob, setDob] = useState("");
   const [phone, setPhone] = useState("");
   const [reason, setReason] = useState("");
@@ -72,7 +78,11 @@ export function CheckInForm() {
           dob,
           phone,
           reason,
-          symptoms,
+          symptoms: symptoms.map(item => item === "Other" ? "Other: " + otherSymptoms.trim() : item),
+          checkInFor,
+          caregiverRelationship,
+          insuranceCoverage,
+          insurancePlan,
           pain,
           bodyArea,
           bodyView: view,
@@ -98,7 +108,7 @@ export function CheckInForm() {
       <p className="mt-2 text-sm text-[#00274C]/70">
         Step {step + 1} of 3. This is not a diagnosis. If this is an emergency call 911.
       </p>
-      <p className="mt-3 rounded-xl bg-[#FFCB05]/25 px-3 py-2 text-xs font-medium">Hackathon demo — use fictional names, dates of birth and phone numbers only.</p>
+      <p className="mt-3 rounded-xl bg-[#FFCB05]/25 px-3 py-2 text-xs font-medium">Hackathon demo — use fictional patient details only. Do not enter real insurance or personal information.</p>
       <ol className="mt-5 grid grid-cols-3 gap-2 text-xs" aria-label="Check-in progress">
         {["Your details", "Symptoms", "Body map"].map((label, index) => (
           <li key={label} aria-current={index === step ? "step" : undefined} className={`rounded-lg px-2 py-2 text-center ${index === step ? "bg-[#00274C] font-semibold text-white" : index < step ? "bg-[#FFCB05] font-medium" : "bg-white text-[#00274C]/70"}`}>{index + 1}. {label}</li>
@@ -112,10 +122,25 @@ export function CheckInForm() {
       </div>
 
       {step === 0 ? (
-        <section className="mt-8 grid gap-4 rounded-3xl bg-white p-5 sm:grid-cols-2 sm:p-8 [&>label:first-child]:sm:col-span-2">
-          <Field label="Name" value={name} onChange={setName} autoComplete="name" />
+        <section className="mt-8 grid gap-4 rounded-3xl bg-white p-5 sm:grid-cols-2 sm:p-8">
+          <fieldset className="sm:col-span-2">
+            <legend className="text-sm font-semibold">Who are you checking in?</legend>
+            <div className="mt-2 grid grid-cols-2 gap-3">
+              {([["self","Myself"],["dependent","My child / dependent"]] as const).map(([value,label])=>(
+                <button key={value} type="button" aria-pressed={checkInFor===value} onClick={()=>setCheckInFor(value)} className={`rounded-xl border px-4 py-3 text-sm font-semibold ${checkInFor===value?"border-[#00274C] bg-[#FFCB05]":"border-[#00274C]/20 bg-white"}`}>{label}</button>
+              ))}
+            </div>
+          </fieldset>
+          {checkInFor==="dependent" ? <label className="block text-sm font-semibold sm:col-span-2">
+            Your relationship to the patient
+            <select value={caregiverRelationship} onChange={e=>setCaregiverRelationship(e.target.value)} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+              <option value="">Choose relationship</option><option value="parent">Parent</option><option value="guardian">Legal guardian</option><option value="other">Other caregiver</option>
+            </select>
+            <span className="mt-2 block text-xs font-normal text-[#00274C]/70">Enter the patient’s name and date of birth, and a caregiver’s contact number.</span>
+          </label> : null}
+          <div className="sm:col-span-2"><Field label={checkInFor==="dependent"?"Patient’s name":"Name"} value={name} onChange={setName} autoComplete="off" /></div>
           <label className="block text-sm font-semibold">
-            Date of birth
+            {checkInFor==="dependent"?"Patient’s date of birth":"Date of birth"}
             <input
               type="date"
               value={dob}
@@ -123,7 +148,24 @@ export function CheckInForm() {
               className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
             />
           </label>
-          <Field label="Phone" value={phone} onChange={(value) => setPhone(formatPhone(value))} autoComplete="tel-national" inputMode="tel" placeholder="734-555-0100" />
+          <Field label={checkInFor==="dependent"?"Caregiver’s phone":"Phone"} value={phone} onChange={(value) => setPhone(formatPhone(value))} autoComplete="tel-national" inputMode="tel" placeholder="734-555-0100" />
+          <fieldset className="mt-2 border-t border-[#00274C]/15 pt-5 sm:col-span-2">
+            <legend className="sr-only">Insurance information</legend>
+            <h2 className="text-lg font-semibold">Insurance information <span className="text-xs font-normal text-[#00274C]/70">(optional)</span></h2>
+            <p className="mt-1 text-xs text-[#00274C]/70">Demo coverage only. No real policy numbers or insurance cards.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-semibold">Coverage
+                <select value={insuranceCoverage} onChange={e=>{setInsuranceCoverage(e.target.value);setInsurancePlan("");}} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+                  <option value="not_provided">Skip for now</option><option value="insured">I have insurance</option><option value="self_pay">Self-pay / uninsured</option><option value="unsure">Not sure</option>
+                </select>
+              </label>
+              {insuranceCoverage==="insured"?<label className="block text-sm font-semibold">Example plan type
+                <select value={insurancePlan} onChange={e=>setInsurancePlan(e.target.value)} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+                  <option value="">Choose plan type (optional)</option><option value="demo_commercial">Commercial / employer plan</option><option value="demo_medicaid">Medicaid</option><option value="demo_medicare">Medicare</option><option value="demo_other">Other plan</option>
+                </select>
+              </label>:null}
+            </div>
+          </fieldset>
         </section>
       ) : null}
 
@@ -140,7 +182,8 @@ export function CheckInForm() {
             />
           </label>
           <div>
-            <p className="text-sm font-semibold">What else is going on?</p>
+            <p className="text-sm font-semibold">What symptoms are you experiencing?</p>
+            <p className="mt-1 text-xs text-[#00274C]/70">Select all that apply, or choose Other to describe something not listed.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {SYMPTOMS.map((item) => {
                 const active = symptoms.includes(item);
@@ -161,6 +204,9 @@ export function CheckInForm() {
                 );
               })}
             </div>
+            {symptoms.includes("Other") ? <label className="mt-4 block text-sm font-semibold">Describe other symptoms
+              <textarea value={otherSymptoms} onChange={e=>setOtherSymptoms(e.target.value)} rows={3} placeholder="Describe the symptoms in your own words" className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal" />
+            </label>:null}
           </div>
           <div>
             <p className="text-sm font-semibold">Pain right now: {pain} / 10</p>
@@ -209,11 +255,19 @@ export function CheckInForm() {
                 setError("Name, date of birth, and phone are required.");
                 return;
               }
+              if (step === 0 && checkInFor === "dependent" && !caregiverRelationship) {
+                setError("Choose your relationship to the patient.");
+                return;
+              }
               if (step === 1 && (reason.trim().length < 3 || symptoms.length === 0)) {
                 setError("Add a reason and at least one symptom.");
                 return;
               }
               setError(null);
+              if (step === 1 && symptoms.includes("Other") && !otherSymptoms.trim()) {
+                setError("Describe your other symptoms before continuing.");
+                return;
+              }
               setStep((value) => value + 1);
             }}
             className="flex-1 rounded-full bg-[#00274C] px-5 py-3 font-semibold text-[#FFCB05]"
