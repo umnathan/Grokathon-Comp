@@ -56,7 +56,12 @@ async function decide(
   if (task.status !== "pending") {
     throw new ApiError(409, "illegal_transition", `Task is already ${task.status}.`);
   }
-  if (task.type !== "publish_avs" && task.type !== "book_followup") {
+  const supported =
+    task.type === "publish_avs" ||
+    task.type === "book_followup" ||
+    task.type === "reassign_provider" ||
+    task.type === "escalate_beyond_notify";
+  if (!supported) {
     throw new ApiError(409, "task_not_ready", "This task type is not decided on this screen.");
   }
 
@@ -131,6 +136,52 @@ async function decide(
       });
     });
     return { task_id: task.id, status, applied: "avs_final_published" };
+  }
+
+  if (task.type === "reassign_provider") {
+    const payload = asRecord(task.payload);
+    const providerId = typeof payload.provider_id === "string" ? payload.provider_id : null;
+    if (!task.patientId || !providerId) {
+      throw new ApiError(409, "reassign_missing", "This reassignment does not name a provider.");
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.patient.update({
+        where: { id: task.patientId! },
+        data: { providerId },
+      });
+      await tx.task.update({
+        where: { id: task.id },
+        data: { status: "approved", decidedBy, decisionNote, decidedAt },
+      });
+      await recordEvent(tx, {
+        type: "task.approved",
+        actor: "staff",
+        patientId: task.patientId,
+        taskId: task.id,
+        providerId,
+        idempotencyKey: key,
+        payload: { task_type: task.type },
+      });
+    });
+    return { task_id: task.id, status, applied: "provider_reassigned" };
+  }
+
+  if (task.type === "escalate_beyond_notify") {
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id: task.id },
+        data: { status: "approved", decidedBy, decisionNote, decidedAt },
+      });
+      await recordEvent(tx, {
+        type: "task.approved",
+        actor: "staff",
+        patientId: task.patientId,
+        taskId: task.id,
+        idempotencyKey: key,
+        payload: { task_type: task.type },
+      });
+    });
+    return { task_id: task.id, status, applied: "care_change_allowed" };
   }
 
   const visit = task.patient?.visit;
