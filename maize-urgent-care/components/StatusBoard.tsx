@@ -79,10 +79,27 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           <p className="mt-4 text-xs font-semibold uppercase tracking-wider">{t.code}</p>
           <p className="mt-1 select-all break-all font-mono text-3xl font-bold tracking-wider">{status.checkInCode}</p>
           <p className="mt-2 text-sm">{t.show}</p>
-          <button type="button" onClick={()=>void copyCode()} className={"mt-4 "+action}>{copyState==="copied"?t.copied:t.copy}</button>
-          <p aria-live="polite" className="mt-1 text-xs">{copyState==="failed"?t.copyFailed:""}</p>
-          <button type="button" className={"mt-4 ml-2 "+action} onClick={()=>{try{sessionStorage.setItem("maize-last-visit",patientId);setCopyState("idle");}catch{}}}>{language==="es"?"Guardar visita en esta pestaña":"Save visit in this tab"}</button>
-          <div className="premium-pass-cut mt-5 pt-4"><p className="text-xs text-[#00274C]/70">{t.arrived}: {date(status.arrivedAt)}</p></div>
+          <p className="mt-4 text-xs text-[#00274C]/70">{t.arrived}: {date(status.arrivedAt)}</p>
+          <div className="premium-pass-cut mt-5 pt-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+              <button type="button" onClick={() => void copyCode()} className={action + " min-h-11"}>
+                {copyState === "copied" ? t.copied : t.copy}
+              </button>
+              <button
+                type="button"
+                className={action + " min-h-11"}
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem("maize-last-visit", patientId);
+                    setCopyState("idle");
+                  } catch {}
+                }}
+              >
+                {language === "es" ? "Guardar visita en esta pestaña" : "Save visit in this tab"}
+              </button>
+            </div>
+            <p aria-live="polite" className="mt-2 text-xs empty:mt-0">{copyState === "failed" ? t.copyFailed : ""}</p>
+          </div>
         </section>
         <section aria-live="polite" className="premium-navy p-6 sm:p-8">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#FFCB05]">{t.now}</p>
