@@ -12,6 +12,14 @@ Humans and both Grok Bots build against [SPEC.md](SPEC.md). That file is the sou
 
 Phone check-in with a tap-where-it-hurts body map (`react-body-highlighter`), smart symptom questions, and a live status page (place in line, wait, room ready).
 
+### 3D body map
+
+Step 3 of check-in shows a rotatable WebGL body (three.js) built from the CC0 MakeHuman STLs in `public/models/` (female and male; the patient picks one). Patients tap the spot that hurts to drop a pin. `lib/bodyRegions3d.ts` maps the tapped point to the same `body_area` ids triage and the staff board already use, so the webhook payload is unchanged. A region list and the original SVG map remain as fallbacks when WebGL is unavailable.
+
+### Messages
+
+The visit page has a message thread with the front desk. Grok auto-acknowledges each new question, and a waiting patient whose message sounds urgent (red-flag phrases, "chest pain", "can't breathe", "worse") is re-flagged for staff. Staff reply from the visit page (`/staff/patients/[id]`), and the board shows "Message waiting" until they do. Routes: `POST /api/patients/{id}/actions` with `action: "message"`, and `GET`/`POST /api/staff/patients/{id}/messages` (bearer tokens are rejected on POST).
+
 ## Staff app (`/staff`)
 
 Live board sorted by urgency, rooms, visit detail, after-visit summary, and follow-up.

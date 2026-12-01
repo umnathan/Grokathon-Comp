@@ -235,6 +235,7 @@ model Message {
   patient     Patient       @relation(fields: [patientId], references: [id])
   direction   MsgDirection
   channel     MsgChannel
+  sender      String?
   body        String
   changesCare Boolean       @default(false)
   taskId      String?

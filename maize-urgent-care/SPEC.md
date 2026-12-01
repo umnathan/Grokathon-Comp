@@ -481,6 +481,8 @@ Also written when that thing happens. Same envelope and the same append-only rul
 | `followup.suggested` | `suggested_at` | Draft slot. Does not book it |
 | `followup.sent` | `message_id`, `changes_care` | Non-care-changing check-in |
 | `followup.reply` | `getting_worse`, `body` | Patient reply |
+| `patient.message_sent` | `message_id`, `body`, `urgent_phrases`, `location_id` | Patient sends a message from the visit page |
+| `staff.message_sent` | `message_id`, `body`, `location_id` | Staff reply to the patient |
 | `task.created` | `task_type`, `requires_approval` | |
 | `task.approved` | `task_type` | |
 | `task.rejected` | `task_type` | |

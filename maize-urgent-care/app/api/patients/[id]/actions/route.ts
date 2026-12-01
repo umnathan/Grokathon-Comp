@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { appendEvent } from "@/lib/events";
+import { MessageError, sendPatientMessage } from "@/lib/messages";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,10 @@ export async function POST(req:Request, context:{params:Promise<{id:string}>}) {
     if(!values.every(v=>typeof v==="number"&&Number.isInteger(v)&&v>=1&&v<=5))return Response.json({error:"Choose ratings from 1 to 5."},{status:400});
     await appendEvent({type:"patient.feedback",actor:"patient",patientId:id,idempotencyKey:"patient.feedback:"+id,payload:{overall:body.overall as number,wait:body.wait as number,communication:body.communication as number}});
     return Response.json({ok:true});
+  }
+  if(body.action==="message"){
+    try { return Response.json(await sendPatientMessage(id, body.body)); }
+    catch(error){ if(error instanceof MessageError)return Response.json({error:error.message,code:error.code},{status:error.status}); throw error; }
   }
   return Response.json({error:"Unknown action."},{status:400});
 }

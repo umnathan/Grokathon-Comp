@@ -3,6 +3,7 @@ import { PatientStatus } from "@prisma/client";
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
 import { summarizeLocationQueues } from "@/lib/locations";
+import { awaitingStaffReply, loadThread } from "@/lib/messages";
 
 const QUEUE_STATUSES: PatientStatus[] = ["waiting", "escalated"];
 
@@ -62,6 +63,7 @@ export async function loadPatientStatus(id: string) {
   const feedbackSubmitted = Boolean(await prisma.event.findUnique({where:{idempotencyKey:"patient.feedback:"+id},select:{id:true}}));
   const approved = Boolean(patient.visit?.avsApprovedAt && patient.visit.avsFinal);
   const timeline = buildTimeline(patient.status);
+  const messages = await loadThread(patient.id);
 
   return {
     id: patient.id,
@@ -87,6 +89,9 @@ export async function loadPatientStatus(id: string) {
     disclaimer: DISCLAIMER,
     timeline,
     reviewing: patient.status === "triaging",
+    messages,
+    awaitingReply: awaitingStaffReply(messages),
+    canMessage: patient.status !== "left",
   };
 }
 
