@@ -57,7 +57,7 @@ export function FrontDesk() {
             : `About ${minutes} min for the next opening.`;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col px-5 py-8">
+    <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
       <header className="flex items-center justify-between">
         <p className="text-sm font-semibold tracking-[0.18em] text-[#00274C]">
           MAIZE
@@ -67,16 +67,17 @@ export function FrontDesk() {
         </span>
       </header>
 
-      <section className="mt-10">
-        <h1 className="font-serif text-4xl leading-tight text-[#00274C]">
-          Check in before you sit down.
+      <div className="mt-10 grid items-center gap-6 lg:grid-cols-2 lg:gap-12">
+      <section>
+        <h1 className="font-serif text-4xl leading-tight sm:text-5xl lg:text-6xl text-[#00274C]">
+          Get care. Skip the paperwork.
         </h1>
         <p className="mt-4 text-lg leading-relaxed text-[#00274C]/80">
-          Doctors treat patients. Grok Bot runs everything else.
+          Check in from your phone and follow your visit in real time.
         </p>
       </section>
 
-      <section className="mt-8 rounded-3xl bg-[#00274C] px-5 py-6 text-[#FFCB05]">
+      <section className="rounded-3xl bg-[#00274C] px-5 py-6 text-[#FFCB05]">
         <p className="text-xs font-semibold tracking-[0.16em]">LIVE WAIT</p>
         <p className="mt-2 font-serif text-3xl leading-tight">{line}</p>
         {wait && wait.queueCount > 0 ? (
@@ -85,22 +86,33 @@ export function FrontDesk() {
           </p>
         ) : null}
       </section>
+      </div>
 
       <Link
         href="/check-in"
-        className="mt-8 block rounded-full bg-[#FFCB05] px-6 py-4 text-center text-lg font-semibold text-[#00274C]"
+        className="mt-8 block rounded-full lg:max-w-md bg-[#FFCB05] px-6 py-4 text-center text-lg font-semibold text-[#00274C]"
       >
-        Check in
+        Start check-in →
       </Link>
 
+      <section className="mt-8 grid grid-cols-3 gap-2 sm:gap-4" aria-label="How it works">
+        {[["01", "Check in"], ["02", "Track your visit"], ["03", "Review summary"]].map(([number, label]) => (
+          <div key={number} className="rounded-2xl border border-[#00274C]/15 bg-white p-3 text-center sm:p-6">
+            <p className="text-xs font-bold text-[#00274C]/65">{number}</p>
+            <p className="mt-1 text-sm font-semibold text-[#00274C]">{label}</p>
+          </div>
+        ))}
+      </section>
+
       <section className="mt-8">
-        <h2 className="text-sm font-semibold tracking-[0.16em] text-[#00274C]">VISITS</h2>
+        <p className="mb-2 text-xs font-semibold text-[#00274C]/70">Hackathon demo · Synthetic data only</p>
+        <h2 className="text-sm font-semibold tracking-[0.16em] text-[#00274C]">DEMO VISITS</h2>
         {visits.length === 0 ? (
           <p className="mt-2 text-sm text-[#00274C]/70">No visits yet.</p>
         ) : (
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {visits.map((visit) => (
-              <li key={visit.id}>
+              <li key={visit.id} className="rounded-xl border border-[#00274C]/15 bg-white p-4">
                 <Link href={`/patients/${visit.id}`} className="text-base font-semibold text-[#00274C] underline">
                   {visit.name}
                 </Link>
@@ -112,7 +124,7 @@ export function FrontDesk() {
       </section>
 
       <p className="mt-6 text-sm leading-relaxed text-[#00274C]/70">
-        This is not a diagnosis. If this is an emergency call 911.
+        Demonstration only. Do not enter real patient information. This is not a diagnosis. If this is an emergency call 911.
       </p>
     </main>
   );

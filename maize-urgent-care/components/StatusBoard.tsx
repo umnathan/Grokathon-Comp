@@ -61,7 +61,7 @@ export function StatusBoard({
 
   if (missing) {
     return (
-      <main className="mx-auto max-w-md px-5 py-16 text-[#00274C]">
+      <main className="mx-auto w-full max-w-4xl px-5 py-16 sm:px-8 lg:px-10 text-[#00274C]">
         <h1 className="font-serif text-3xl">We can&apos;t find that visit.</h1>
       </main>
     );
@@ -69,7 +69,7 @@ export function StatusBoard({
 
   if (!status) {
     return (
-      <main className="mx-auto max-w-md px-5 py-16 text-[#00274C]">
+      <main className="mx-auto w-full max-w-4xl px-5 py-16 sm:px-8 lg:px-10 text-[#00274C]">
         <p className="text-sm font-semibold tracking-[0.16em]">MAIZE</p>
         <h1 className="mt-4 font-serif text-3xl">Opening your visit…</h1>
       </main>
@@ -84,19 +84,19 @@ export function StatusBoard({
         : `You are number ${status.queuePosition} in line.`;
 
   return (
-    <main className="mx-auto min-h-screen max-w-md px-5 py-8 text-[#00274C]">
+    <main className="mx-auto min-h-screen w-full max-w-4xl px-5 py-8 sm:px-8 lg:px-10 lg:py-12 text-[#00274C]">
       <p className="text-xs font-semibold tracking-[0.18em]">YOUR VISIT</p>
       <h1 className="mt-3 font-serif text-4xl">{status.name}</h1>
 
       {status.reviewing ? (
-        <section className="mt-6 rounded-3xl bg-[#00274C] px-5 py-6 text-[#FFCB05]">
+        <section className="mt-6 rounded-3xl bg-[#00274C] px-5 py-6 sm:px-8 sm:py-8 text-[#FFCB05]">
           <p className="text-xs font-semibold tracking-[0.16em]">RIGHT NOW</p>
           <p className="mt-2 font-serif text-3xl leading-tight">
             Grok is reviewing your symptoms
           </p>
         </section>
       ) : (
-        <section className="mt-6 rounded-3xl bg-[#FFCB05] px-5 py-6">
+        <section className="mt-6 rounded-3xl bg-[#FFCB05] px-5 py-6 sm:px-8 sm:py-8">
           <p className="text-xs font-semibold tracking-[0.16em]">STATUS</p>
           <p className="mt-2 font-serif text-3xl leading-tight">
             {status.esiLabel ?? status.status.replaceAll("_", " ")}
@@ -115,7 +115,7 @@ export function StatusBoard({
         <p className="mt-5 text-base leading-relaxed">{status.statusPageText}</p>
       ) : null}
 
-      <ol className="mt-8 space-y-3">
+      <ol className="mt-8 grid gap-3 rounded-2xl bg-white p-5 sm:grid-cols-2 sm:p-6">
         {status.timeline.map((step) => (
           <li key={step.status} className="flex items-center gap-3">
             <span

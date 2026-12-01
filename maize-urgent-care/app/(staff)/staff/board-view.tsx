@@ -20,6 +20,76 @@ const outlineButton =
 
 const ESI_OPTIONS = [1, 2, 3, 4, 5] as const;
 
+type ActivityEvent = { id: string; type: string; actor: string; occurredAt: string };
+
+function ClinicOverview({ board, reloadToken }: { board: BoardResponse | null; reloadToken: number }) {
+  const [events, setEvents] = useState<ActivityEvent[] | null>(null);
+  const [activityError, setActivityError] = useState(false);
+
+  useEffect(() => {
+    let ignore = false;
+    async function load() {
+      try {
+        const response = await fetch("/api/staff/events", { cache: "no-store" });
+        if (!response.ok) throw new Error("Activity unavailable");
+        const body = (await response.json()) as { events: ActivityEvent[] };
+        if (!Array.isArray(body.events)) throw new Error("Activity unavailable");
+        if (!ignore) { setEvents(body.events); setActivityError(false); }
+      } catch {
+        if (!ignore) setActivityError(true);
+      }
+    }
+    void load();
+    const timer = setInterval(() => void load(), 5000);
+    return () => { ignore = true; clearInterval(timer); };
+  }, [reloadToken]);
+
+  const waiting = board?.patients.filter((p) => p.status === "waiting" || p.status === "escalated");
+  const estimates = waiting?.flatMap((p) => p.waitEstimateMin == null ? [] : [p.waitEstimateMin]) ?? [];
+  const average = estimates.length ? Math.round(estimates.reduce((a, b) => a + b, 0) / estimates.length) : null;
+  const metrics = [
+    { label: "Waiting / escalated", value: waiting?.length ?? "—" },
+    { label: "Mean estimated wait", value: average == null ? "—" : average + " min" },
+    { label: "In treatment", value: board?.patients.filter((p) => p.status === "in_progress").length ?? "—" },
+    { label: "Patients with open flags", value: board?.patients.filter((p) => p.unacknowledgedRedFlags.length > 0).length ?? "—" },
+  ];
+  return (
+    <section className="mt-6 space-y-4" aria-label="Clinic overview">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {metrics.map((metric) => (
+          <div key={metric.label} className="rounded-2xl border border-[#00274c]/15 bg-white p-4">
+            <p className="text-xs font-medium text-[#00274c]/75">{metric.label}</p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">{metric.value}</p>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-2xl bg-[#00274c] p-5 text-white">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-[#ffcb05]">Clinic activity</h2>
+          <Link href="/staff/audit" className="text-sm underline underline-offset-4">Full audit log</Link>
+        </div>
+        <p className="mt-1 text-xs text-white/80">Recorded actions, with their actual source. System actions may include local fallback.</p>
+        {activityError ? <p className="mt-3 text-sm" role="status">Activity refresh unavailable. Any entries below may be stale.</p> : null}
+        {events === null && !activityError ? <p className="mt-3 text-sm">Loading activity…</p> : null}
+        {events?.length === 0 ? <p className="mt-3 text-sm">No activity recorded yet.</p> : null}
+        <ul className="mt-3 divide-y divide-white/15">
+          {events?.slice(0, 5).map((event) => (
+            <li key={event.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <span className="capitalize">{event.type.replace(/[._]/g, " ")}</span>
+              <span className="flex items-center gap-2">
+                <span className={event.actor === "grok_comp_bot_1" || event.actor === "grok_comp_bot_2" ? "rounded-full bg-[#ffcb05] px-2 py-1 text-xs font-semibold text-[#00274c]" : "rounded-full bg-white/15 px-2 py-1 text-xs"}>
+                  {event.actor === "grok_comp_bot_1" ? "Grok · Triage" : event.actor === "grok_comp_bot_2" ? "Grok · Discharge" : event.actor === "system" ? "System" : event.actor === "staff" ? "Staff" : event.actor.replaceAll("_", " ")}
+                </span>
+                <span className="text-xs text-white/75">{formatClock(event.occurredAt)} ET</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 export function StaffBoard() {
   const [board, setBoard] = useState<BoardResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -140,7 +210,7 @@ export function StaffBoard() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Live board</h1>
+          <h1 className="text-2xl font-semibold">Clinic Command Center</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#00274c]/80">
             Pinned red flags first, then acknowledged flags, then everyone else.
             Inside each group: ESI 1 through 5, then earliest arrival. This refreshes
@@ -151,6 +221,8 @@ export function StaffBoard() {
           {board ? `Updated ${formatClock(board.generatedAt)} ET` : "Loading the board"}
         </p>
       </div>
+
+      <ClinicOverview board={board} reloadToken={reloadToken} />
 
       <label className="mt-6 block max-w-sm text-sm font-medium">
         Your name

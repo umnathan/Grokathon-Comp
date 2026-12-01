@@ -30,6 +30,12 @@ const SYMPTOM_LABELS: Record<string, string> = {
   suicidal: "Thoughts of self-harm",
 };
 
+function formatPhone(value: string): string {
+  const raw = value.replace(/\D/g, "");
+  const digits = (raw.length === 11 && raw.startsWith("1") ? raw.slice(1) : raw).slice(0, 10);
+  return [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6)].filter(Boolean).join("-");
+}
+
 export function CheckInForm() {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -53,7 +59,7 @@ export function CheckInForm() {
   async function submit() {
     setError(null);
     if (!bodyArea) {
-      setError("Tap where it hurts.");
+      setError("Choose a body region or general symptoms.");
       return;
     }
     setPending(true);
@@ -86,12 +92,18 @@ export function CheckInForm() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-md px-5 py-8 text-[#00274C]">
+    <main className="mx-auto min-h-screen w-full max-w-4xl px-5 py-8 sm:px-8 lg:px-10 lg:py-12 text-[#00274C]">
       <p className="text-xs font-semibold tracking-[0.18em]">MAIZE URGENT CARE</p>
-      <h1 className="mt-3 font-serif text-3xl">Check in</h1>
+      <h1 className="mt-3 font-serif text-3xl sm:text-4xl">Check in</h1>
       <p className="mt-2 text-sm text-[#00274C]/70">
         Step {step + 1} of 3. This is not a diagnosis. If this is an emergency call 911.
       </p>
+      <p className="mt-3 rounded-xl bg-[#FFCB05]/25 px-3 py-2 text-xs font-medium">Hackathon demo — use fictional names, dates of birth and phone numbers only.</p>
+      <ol className="mt-5 grid grid-cols-3 gap-2 text-xs" aria-label="Check-in progress">
+        {["Your details", "Symptoms", "Body map"].map((label, index) => (
+          <li key={label} aria-current={index === step ? "step" : undefined} className={`rounded-lg px-2 py-2 text-center ${index === step ? "bg-[#00274C] font-semibold text-white" : index < step ? "bg-[#FFCB05] font-medium" : "bg-white text-[#00274C]/70"}`}>{index + 1}. {label}</li>
+        ))}
+      </ol>
       <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#00274C]/10">
         <div
           className="h-full bg-[#FFCB05]"
@@ -100,7 +112,7 @@ export function CheckInForm() {
       </div>
 
       {step === 0 ? (
-        <section className="mt-8 space-y-4">
+        <section className="mt-8 grid gap-4 rounded-3xl bg-white p-5 sm:grid-cols-2 sm:p-8 [&>label:first-child]:sm:col-span-2">
           <Field label="Name" value={name} onChange={setName} autoComplete="name" />
           <label className="block text-sm font-semibold">
             Date of birth
@@ -111,12 +123,12 @@ export function CheckInForm() {
               className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
             />
           </label>
-          <Field label="Phone" value={phone} onChange={setPhone} autoComplete="tel" inputMode="tel" />
+          <Field label="Phone" value={phone} onChange={(value) => setPhone(formatPhone(value))} autoComplete="tel-national" inputMode="tel" placeholder="734-555-0100" />
         </section>
       ) : null}
 
       {step === 1 ? (
-        <section className="mt-8 space-y-5">
+        <section className="mt-8 space-y-6 rounded-3xl bg-white p-5 sm:p-8">
           <label className="block text-sm font-semibold">
             Reason for the visit
             <textarea
@@ -167,35 +179,16 @@ export function CheckInForm() {
 
       {step === 2 ? (
         <section className="mt-8">
-          <div className="flex gap-2">
-            {(["front", "back"] as const).map((side) => (
-              <button
-                key={side}
-                type="button"
-                onClick={() => {
-                  setView(side);
-                  setBodyArea(null);
-                }}
-                className={`rounded-full px-4 py-2 text-sm font-semibold capitalize ${
-                  view === side ? "bg-[#00274C] text-[#FFCB05]" : "bg-white text-[#00274C]"
-                }`}
-              >
-                {side}
-              </button>
-            ))}
+          <p className="mb-3 text-sm text-[#00274C]/80">Rotate the model and tap a region, or choose a precise location from the list. Select general symptoms if there is no specific location.</p>
+          <div className="rounded-3xl bg-white p-4">
+            <BodyMap view={view} selected={bodyArea} onSelect={setBodyArea} onViewChange={setView} />
           </div>
-          <div className="mt-4 rounded-3xl bg-white p-4">
-            <BodyMap view={view} selected={bodyArea} onSelect={setBodyArea} />
-          </div>
-          <p className="mt-3 text-sm">
-            {bodyArea ? `Marked: ${bodyArea.replace("-", " ")} (${view}).` : "Tap the area that hurts."}
-          </p>
         </section>
       ) : null}
 
-      {error ? <p className="mt-4 text-sm font-semibold text-[#8C2F00]">{error}</p> : null}
+      {error ? <p role="alert" className="mt-4 text-sm font-semibold text-[#8C2F00]">{error}</p> : null}
 
-      <div className="mt-8 flex gap-3">
+      <div className="mt-8 flex gap-3 sm:ml-auto sm:max-w-md">
         {step > 0 ? (
           <button
             type="button"
@@ -234,7 +227,7 @@ export function CheckInForm() {
             onClick={() => void submit()}
             className="flex-1 rounded-full bg-[#FFCB05] px-5 py-3 font-semibold text-[#00274C] disabled:opacity-60"
           >
-            {pending ? "Sending…" : "Finish check-in"}
+            {pending ? "Processing check-in…" : "Finish check-in"}
           </button>
         )}
       </div>
@@ -248,12 +241,14 @@ function Field({
   onChange,
   autoComplete,
   inputMode,
+  placeholder,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   autoComplete?: string;
   inputMode?: "tel" | "text";
+  placeholder?: string;
 }) {
   return (
     <label className="block text-sm font-semibold">
@@ -262,6 +257,7 @@ function Field({
         value={value}
         autoComplete={autoComplete}
         inputMode={inputMode}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className="mt-1 w-full rounded-2xl border border-[#00274C]/20 bg-white px-4 py-3 text-base font-normal"
       />
