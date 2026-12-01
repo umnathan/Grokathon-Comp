@@ -20,6 +20,11 @@ import { appendEvent } from "@/lib/events";
 import { MAIZE_LOCATIONS, findMaizeLocation, type LocationId } from "@/lib/locations";
 import { asStringArray, unacknowledgedFlags } from "@/lib/staff/boardOrder";
 
+/** Staff-facing names: drop the "(synthetic)" label the demo data carries. */
+function displayName(name: string) {
+  return name.replace(/\s*\(synthetic\)/i, "").trim();
+}
+
 /* ------------------------------------------------------------ Policy */
 
 export const POLICY = {
@@ -376,7 +381,7 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
   const clinics: ClinicFlow[] = locations.map((location) => {
     const waiting: WaitingPatient[] = patients.filter((p) => p.locationId === location.id).map((p) => ({
       id: p.id,
-      name: p.name,
+      name: displayName(p.name),
       esi: p.esiLevel ?? 3,
       waitedMin: Math.max(0, Math.round((now - p.arrivedAt.getTime()) / 60000)),
       estimateMin: p.waitEstimateMin,
@@ -388,7 +393,7 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
       const freeAt = d.status === "available" ? 0
         : d.status === "late" ? Math.max(1, d.expectedBackAt ? (d.expectedBackAt.getTime() - now) / 60000 : d.lateMinutes ?? 30)
         : current ? remainingFor(current.esiLevel, current.events[0]?.occurredAt) : 15;
-      return { id: d.id, name: d.name, focuses: d.careFocuses, freeAt, status: d.status };
+      return { id: d.id, name: displayName(d.name), focuses: d.careFocuses, freeAt, status: d.status };
     });
     const clinicRooms: Room[] = rooms.filter((r) => r.locationId === location.id).map((r) => {
       const occupant = r.patients[0];
