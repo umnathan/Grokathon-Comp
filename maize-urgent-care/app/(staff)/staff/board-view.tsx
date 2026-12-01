@@ -11,6 +11,7 @@ import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardO
 
 import { sendJson } from "./api-client";
 import { formatClock, formatElapsed, formatWhen, GROUP_LABEL, statusLabel } from "./format";
+import { BoardWorkflowTimeline } from "./workflow-timeline";
 
 const fieldClass =
   "rounded-lg border border-[#00274c]/20 bg-white px-3 py-2 text-sm text-[#00274c]";
@@ -402,6 +403,7 @@ export function StaffBoard() {
                   key={patient.id}
                   patient={patient}
                   boardTime={boardTime}
+                  reloadToken={reloadToken}
                   onViewVisit={saveBoardPosition}
                   pinned={group.group === "unacknowledged_red_flag"}
                   draftEsi={draftEsi[patient.id] ?? (patient.esiLevel == null ? "" : String(patient.esiLevel))}
@@ -456,6 +458,7 @@ function groupPatients(patients: BoardPatient[]): { group: QueueGroup; patients:
 function PatientCard({
   patient,
   boardTime,
+  reloadToken,
   onViewVisit,
   pinned,
   draftEsi,
@@ -472,6 +475,7 @@ function PatientCard({
 }: {
   patient: BoardPatient;
   boardTime: number;
+  reloadToken: number;
   onViewVisit: () => void;
   pinned: boolean;
   draftEsi: string;
@@ -556,6 +560,8 @@ function PatientCard({
           ) : null}
         </div>
       ) : null}
+
+      <BoardWorkflowTimeline patientId={patient.id} reloadToken={reloadToken} />
 
       <details className="mt-2">
         <summary className="w-fit cursor-pointer py-1 text-sm font-medium">More options</summary>

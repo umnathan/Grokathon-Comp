@@ -9,6 +9,7 @@ import type { DoctorAvailability } from "@/lib/staff/providers";
 
 import { sendJson } from "./api-client";
 import { asRecord, formatWhen, statusLabel } from "./format";
+import { WorkflowTimeline } from "./workflow-timeline";
 
 type VisitJson = {
   id: string;
@@ -166,6 +167,11 @@ export function VisitDetail({ patientId }: { patientId: string }) {
           {actionError}
         </p>
       ) : null}
+      <section className="mt-4 rounded-xl border border-[#00274c]/15 bg-white px-4 py-3" aria-labelledby="visit-workflow-heading">
+        <h2 id="visit-workflow-heading" className="mb-1 text-sm font-semibold">Workflow timeline</h2>
+        {error ? <p className="text-sm" role="status">Couldn’t refresh the timeline. Showing the last loaded steps.</p> : null}
+        <WorkflowTimeline events={detail.events} status={patient.status} />
+      </section>
       {visit ? (
         <AvsPanel
           visit={visit}
