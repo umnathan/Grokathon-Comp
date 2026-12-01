@@ -1,3 +1,4 @@
+import { parseBodyPin } from "@/lib/bodyPin";
 import { patientsAwaitingReply } from "@/lib/messages";
 import { Prisma } from "@prisma/client";
 
@@ -62,6 +63,7 @@ export function toBoardPatient(
     symptoms: row.symptoms,
     bodyArea: row.bodyArea,
     bodyView: row.bodyView,
+    bodyPin: parseBodyPin(row.bodyPin),
     status: row.status,
     arrivedAt: row.arrivedAt.toISOString(),
     esiLevel: row.esiLevel,

@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 
+import type { BodyPin } from "@/lib/bodyPin";
 import { BACK_REGIONS, classifyBodyPoint } from "@/lib/bodyRegions3d";
 import { BODY_PARTS, BodyMap } from "./BodyMap";
 import { bodyRegionLabel, type Language, translatePatient } from "./PatientLanguage";
@@ -162,15 +163,22 @@ type Props = {
   selected: string | null;
   onSelect: (id: string) => void;
   onViewChange: (view: "front" | "back") => void;
+  /** The exact pin to show. In check-in it restores the patient's last tap. */
+  pin?: BodyPin | null;
+  /** Called whenever the pin moves, with scene coordinates for the staff view. */
+  onPinChange?: (pin: BodyPin | null) => void;
+  /** Staff view: show the patient's pin on their chosen model, no tapping. */
+  readOnly?: boolean;
 };
 
 export function BodyModel3D(props: Props) {
-  const { view, selected, onSelect, onViewChange, language = "en" } = props;
+  const { view, selected, onSelect, onViewChange, language = "en", pin: savedPin = null, onPinChange, readOnly = false } = props;
   const tr = (value: string) => translatePatient(value, language);
   const [model, setModel] = useState<BodyModel>("female");
   const [mode, setMode] = useState<"3d" | "simple">("3d");
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [hovered, setHovered] = useState<string | null>(null);
+  const activeModel: BodyModel = readOnly && savedPin ? savedPin.model : model;
 
   const mountRef = useRef<HTMLDivElement>(null);
   const tagRef = useRef<HTMLDivElement>(null);
@@ -179,8 +187,8 @@ export function BodyModel3D(props: Props) {
     pinRegion: (region: string | null) => void;
     hover: (region: string | null) => void;
   } | null>(null);
-  const latest = useRef({ onSelect, onViewChange, selected, view });
-  latest.current = { onSelect, onViewChange, selected, view };
+  const latest = useRef({ onSelect, onViewChange, onPinChange, selected, view, savedPin, readOnly });
+  latest.current = { onSelect, onViewChange, onPinChange, selected, view, savedPin, readOnly };
 
   useEffect(() => {
     try {
@@ -281,7 +289,7 @@ export function BodyModel3D(props: Props) {
       colors.needsUpdate = true;
     }
 
-    function dropPin(point: THREE.Vector3, normal: THREE.Vector3) {
+    function dropPin(point: THREE.Vector3, normal: THREE.Vector3, emit = true) {
       pinNormal.copy(normal).normalize();
       // Lean the pin toward "up" so it reads as a map pin from any angle.
       const direction = pinNormal.clone().multiplyScalar(1).add(UP.clone().multiplyScalar(0.8)).normalize();
@@ -290,15 +298,23 @@ export function BodyModel3D(props: Props) {
       pin.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pinNormal.clone().applyQuaternion(pin.group.quaternion.clone().invert()));
       pin.group.visible = true;
       droppedAt = performance.now();
+      if (emit) {
+        latest.current.onPinChange?.({
+          model: activeModel,
+          x: point.x, y: point.y, z: point.z,
+          nx: pinNormal.x, ny: pinNormal.y, nz: pinNormal.z,
+        });
+      }
     }
 
-    function pinRegion(region: string | null) {
+    function pinRegion(region: string | null, emit = true) {
       const anchor = region ? loaded?.anchors.get(region) : undefined;
       if (!anchor) {
         pin.group.visible = false;
+        if (emit) latest.current.onPinChange?.(null);
         return;
       }
-      dropPin(anchor.point, anchor.normal);
+      dropPin(anchor.point, anchor.normal, emit);
     }
 
     function azimuth() {
@@ -339,7 +355,7 @@ export function BodyModel3D(props: Props) {
     }
     let down: { x: number; y: number } | null = null;
     let hoverRegion: string | null = null;
-    const onDown = (event: PointerEvent) => { down = { x: event.clientX, y: event.clientY }; };
+    const onDown = (event: PointerEvent) => { if (!latest.current.readOnly) down = { x: event.clientX, y: event.clientY }; };
     const onUp = (event: PointerEvent) => {
       if (!down) return;
       const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
@@ -351,7 +367,7 @@ export function BodyModel3D(props: Props) {
       latest.current.onSelect(result.region);
     };
     const onMove = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse" || down) return;
+      if (event.pointerType !== "mouse" || down || latest.current.readOnly) return;
       const region = hit(event)?.region ?? null;
       if (region !== hoverRegion) {
         hoverRegion = region;
@@ -366,7 +382,7 @@ export function BodyModel3D(props: Props) {
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("pointerleave", onLeave);
 
-    loadModel(model).then((result) => {
+    loadModel(activeModel).then((result) => {
       if (disposed) return;
       loaded = result;
       mesh = new THREE.Mesh(result.geometry, material);
@@ -378,10 +394,19 @@ export function BodyModel3D(props: Props) {
       camera.position.set(0, 0.05, distance);
       controls.minDistance = distance * 0.35;
       controls.maxDistance = distance * 1.4;
-      placeCamera(latest.current.view === "back" ? Math.PI : 0);
+      const facePin = latest.current.readOnly && latest.current.savedPin?.model === activeModel ? latest.current.savedPin : null;
+      // Staff open the visit already facing the patient's pin.
+      placeCamera(facePin ? Math.atan2(facePin.nx, facePin.nz) : latest.current.view === "back" ? Math.PI : 0);
       controls.update();
       paint(null);
-      pinRegion(latest.current.selected);
+      // Restore the exact tap when it was made on this model; otherwise use
+      // the region's middle (older visits, list picks, or a model switch).
+      const saved = latest.current.savedPin;
+      if (saved && saved.model === activeModel) {
+        dropPin(new THREE.Vector3(saved.x, saved.y, saved.z), new THREE.Vector3(saved.nx, saved.ny, saved.nz), false);
+      } else {
+        pinRegion(latest.current.selected, !latest.current.readOnly);
+      }
       setState("ready");
     }).catch(() => { if (!disposed) setState("failed"); });
 
@@ -456,7 +481,7 @@ export function BodyModel3D(props: Props) {
     };
     // The scene is rebuilt only when the body model or mode changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, mode]);
+  }, [activeModel, mode]);
 
   function turn(angle: number) {
     api.current?.turnTo(angle);
@@ -474,6 +499,10 @@ export function BodyModel3D(props: Props) {
     onSelect(id);
   }
 
+  if (readOnly && state === "failed") {
+    return <p className="rounded-xl bg-slate-50 p-4 text-sm">3D view is unavailable on this device. Body area is listed above.</p>;
+  }
+
   if (mode === "simple" || state === "failed") {
     return (
       <div>
@@ -484,7 +513,7 @@ export function BodyModel3D(props: Props) {
             </button>
           </div>
         ) : null}
-        <BodyMap view={view} selected={selected} onSelect={onSelect} onViewChange={onViewChange} language={language} />
+        <BodyMap view={view} selected={selected} onSelect={(id) => { onPinChange?.(null); onSelect(id); }} onViewChange={onViewChange} language={language} />
       </div>
     );
   }
@@ -497,14 +526,18 @@ export function BodyModel3D(props: Props) {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="group" aria-label={tr("Body model")} className="flex gap-1 rounded-full border border-[#00274C]/15 bg-white p-1">
+        {readOnly ? (
+          <p className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold">
+            {savedPin ? `Patient used the ${activeModel} model` : "Approximate spot from the body region"}
+          </p>
+        ) : <div role="group" aria-label={tr("Body model")} className="flex gap-1 rounded-full border border-[#00274C]/15 bg-white p-1">
           {(["female", "male"] as const).map((value) => (
             <button key={value} type="button" aria-pressed={model === value} onClick={() => chooseModel(value)}
               className={"cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold " + (model === value ? "bg-[#00274C] text-white" : "hover:bg-slate-100")}>
               {tr(value === "female" ? "Female" : "Male")}
             </button>
           ))}
-        </div>
+        </div>}
         <div className="flex flex-wrap gap-1.5">
           {([["Front", 0], ["Right side", -Math.PI / 2], ["Back", Math.PI], ["Left side", Math.PI / 2]] as const).map(([text, angle]) => (
             <button key={text} type="button" onClick={() => turn(angle)} className={chip}>{tr(text)}</button>
@@ -512,7 +545,7 @@ export function BodyModel3D(props: Props) {
         </div>
       </div>
       <div className="relative mt-3 overflow-hidden rounded-2xl bg-gradient-to-b from-slate-100 to-white">
-        <div ref={mountRef} className="h-[420px] w-full cursor-grab select-none active:cursor-grabbing sm:h-[500px] lg:h-[540px]" />
+        <div ref={mountRef} className={"w-full cursor-grab select-none active:cursor-grabbing " + (readOnly ? "h-[380px] sm:h-[440px]" : "h-[420px] sm:h-[500px] lg:h-[540px]")} />
         <div ref={tagRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-full bg-[#00274C] px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity">
           {pinned ? "📍 " + label(pinned) : ""}
         </div>
@@ -524,13 +557,21 @@ export function BodyModel3D(props: Props) {
             </div>
           </div>
         ) : null}
-        {state === "ready" && !pinned ? (
+        {state === "ready" && !pinned && readOnly ? (
+          <p className="pointer-events-none absolute inset-x-0 top-3 mx-auto w-max max-w-[90%] rounded-full bg-white/95 px-4 py-2 text-center text-xs font-semibold shadow-sm">
+            {selected === "general" ? "Patient chose no specific spot" : "No pin recorded"}
+          </p>
+        ) : null}
+        {state === "ready" && !pinned && !readOnly ? (
           <p className="pointer-events-none absolute inset-x-0 top-3 mx-auto w-max max-w-[90%] rounded-full bg-white/95 px-4 py-2 text-center text-xs font-semibold shadow-sm">
             {hovered ? "📍 " + label(hovered) : tr("Tap the spot that hurts to drop a pin")}
           </p>
         ) : null}
         <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-[#00274C] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#FFCB05]">3D</span>
       </div>
+      {readOnly ? (
+        <p className="mt-2 text-xs text-[#00274C]/70">Drag to rotate · Scroll or pinch to zoom · Patient-reported location, not a diagnosis.</p>
+      ) : <>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-[#00274C]/70">{tr("Drag to rotate · Pinch or scroll to zoom · Tap again to move the pin")}</p>
         <button type="button" onClick={() => setMode("simple")} className="cursor-pointer text-xs font-semibold underline underline-offset-4">{tr("Use simple view")}</button>
@@ -550,6 +591,7 @@ export function BodyModel3D(props: Props) {
           {BODY_PARTS.map((part) => <option key={part.id} value={part.id}>{bodyRegionLabel(part.id, language, part.label)}</option>)}
         </select>
       </details>
+      </>}
     </div>
   );
 }

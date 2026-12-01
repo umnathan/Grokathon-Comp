@@ -9,6 +9,7 @@ import type { DoctorAvailability } from "@/lib/staff/providers";
 
 import { sendJson } from "./api-client";
 import { MessagesPanel } from "./messages-panel";
+import { PatientPinPanel } from "./pin-panel";
 import { asRecord, formatWhen, statusLabel } from "./format";
 
 type VisitJson = {
@@ -231,6 +232,8 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         <Fact label="Triage" value={patient.triageReason ?? "No triage note yet."} wide />
         <Fact label="Status line" value={patient.statusPageText ?? "No status line yet."} wide />
       </dl>
+
+      <PatientPinPanel bodyArea={patient.bodyArea} bodyView={patient.bodyView} pin={patient.bodyPin} />
 
       <MessagesPanel patientId={patient.id} />
 
