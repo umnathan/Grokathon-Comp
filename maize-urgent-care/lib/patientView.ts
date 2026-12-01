@@ -64,6 +64,9 @@ export async function loadPatientStatus(id: string) {
   return {
     id: patient.id,
     name: patient.name,
+    checkInCode: patient.checkInCode,
+    arrivedAt: patient.arrivedAt.toISOString(),
+    summaryApprovedAt: approved ? patient.visit?.avsApprovedAt?.toISOString() ?? null : null,
     status: patient.status,
     esiLevel: patient.esiLevel,
     esiLabel: patient.esiLabel,
