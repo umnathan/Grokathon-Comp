@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 export type Language = "en" | "es";
 const dictionary: Record<string,string> = {
+  "Enter an emergency contact name and 10-digit phone number, or leave the section blank.":"Ingresa el nombre y el teléfono de 10 dígitos del contacto de emergencia, o deja la sección en blanco.",
   "Home": "Inicio",
   "← Home": "← Inicio",
   "Check in": "Registrarse",
