@@ -88,7 +88,7 @@ npm run dev
 
 `prisma db seed` loads synthetic rooms (`room_syn_1`, `room_syn_2`, `room_syn_3`), providers (`prov_syn_lee`, `prov_syn_patel`), and waiting patients at ESI 2, 3, 4, and 5 (`pat_syn_alex` and the other `pat_syn_*` ids). Those ids are exported from `lib/seedIds.ts`.
 
-Open http://localhost:3000 for the patient landing page and http://localhost:3000/staff for the staff shell. Webhook URLs start unset, so Workflow 1 uses `lib/triage.ts`. `lib/discharge.ts` and `lib/scenario.ts` are typed stubs for Grok Comp Bot 2.
+Open http://localhost:3000 for the patient landing page and http://localhost:3000/staff for the staff shell. When a webhook URL is unset, that workflow uses its `lib/` fallback: `lib/triage.ts`, `lib/discharge.ts`, or `lib/scenario.ts`. Production still builds and serves the app in that mode.
 
 `npm run build` is `prisma generate && next build`. Generate does not connect to a database. Vercel runs `vercel-build`, which migrates and seeds only when the database is empty.
 
