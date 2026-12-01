@@ -652,6 +652,81 @@ async function applyTask(task: { id: string; type: TaskType; patientId: string |
     });
     return "care_message_sent";
   }
+  if (task.type === "reassign_room") {
+    const toId = typeof payload.to_room_id === "string" ? payload.to_room_id : "";
+    const room = toId ? await prisma.room.findUnique({ where: { id: toId } }) : null;
+    if (!room || room.status !== "available") {
+      throw new StaffError(409, { error: "room_unavailable", message: "That room is not available." });
+    }
+    const patient = await prisma.patient.findUnique({ where: { id: patientId }, include: { room: true } });
+    if (patient?.room?.status === "occupied") {
+      await prisma.room.update({ where: { id: patient.room.id }, data: { status: "available" } });
+    }
+    const moving = patient && (patient.status === "called" || patient.status === "in_progress");
+    await prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        roomId: room.id,
+        statusPageText: moving ? `Go to ${room.name}. ${DISCLAIMER}` : undefined,
+      },
+    });
+    if (moving) {
+      await prisma.room.update({ where: { id: room.id }, data: { status: "occupied" } });
+    }
+    return "room_reassigned";
+  }
+  if (task.type === "mark_no_show") {
+    const patient = await prisma.patient.findUnique({
+      where: { id: patientId },
+      include: { room: true, provider: true },
+    });
+    if (!patient || patient.status !== "called") {
+      throw new StaffError(409, {
+        error: "illegal_transition",
+        message: "A no-show can only be approved while the patient is still called.",
+      });
+    }
+    await prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        status: "left",
+        leftReason: "no_show",
+        roomId: null,
+        statusPageText: `We released your spot because you were called and did not arrive. Check in at the front desk if you are still here. ${DISCLAIMER}`,
+      },
+    });
+    if (patient.room?.status === "occupied") {
+      await prisma.room.update({ where: { id: patient.room.id }, data: { status: "available" } });
+    }
+    if (patient.provider?.status === "with_patient") {
+      await prisma.provider.update({ where: { id: patient.provider.id }, data: { status: "available" } });
+    }
+    return "marked_no_show";
+  }
+  if (task.type === "offer_reschedule") {
+    const patient = patientId ? await prisma.patient.findUnique({ where: { id: patientId } }) : null;
+    if (!patient) throw new StaffError(404, { error: "not_found", message: "Patient not found." });
+    const text = `Hi ${patient.name}, a staff member can help you reschedule this visit. Your status page will update. This is an estimate of timing, not a guarantee.`;
+    await prisma.message.create({
+      data: {
+        patientId,
+        direction: "outbound",
+        channel: "in_app",
+        changesCare: false,
+        taskId: task.id,
+        status: "sent",
+        sentAt: new Date(),
+        body: text.includes("This is not a diagnosis.") ? text : `${text} ${DISCLAIMER}`,
+      },
+    });
+    await prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        statusPageText: text.includes("This is not a diagnosis.") ? text : `${text} ${DISCLAIMER}`,
+      },
+    });
+    return "reschedule_offered";
+  }
   return "recorded";
 }
 

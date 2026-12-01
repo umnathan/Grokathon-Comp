@@ -234,3 +234,112 @@ Approving the task records `task.approved` and does nothing else: no message is 
 `task_ids` is empty when `getting_worse` is false.
 
 When `GROKBOT_DISCHARGE_WEBHOOK_URL` is unset, or the POST is not a 2xx, the app calls the same two appliers. The follow-up effect is not limited to the fallback path. A delivered webhook waits for this callback before the effect is written. The inbound message is already stored either way.
+
+## Scenario schemas
+
+Clinic Pulse reads `GET /api/staff/pulse`:
+
+```json
+{
+  "call_next_recommendation": null,
+  "items": [
+    {
+      "kind": "provider.late",
+      "issue": "Dr. Lee (synthetic) is 30 minutes late",
+      "why_it_matters": "Alex Rivera (synthetic) is waiting on that provider.",
+      "recommended_action": "Move Alex Rivera (synthetic) to Dr. Patel (synthetic), or keep Dr. Lee (synthetic).",
+      "approval_required": true,
+      "expected_benefit": "About 30 minutes less wait if Dr. Patel (synthetic) is available.",
+      "task_id": "task_id",
+      "task_status": "pending",
+      "task_type": "reassign_provider",
+      "patient_id": "pat_syn_alex",
+      "origin": "automated"
+    }
+  ]
+}
+```
+
+`call_next_recommendation` is the `call_next_reason` string on the newest `avs.drafted` event, or null. An approved or rejected task drops its card. A room-down card drops when the room is no longer `down`. A `patient.no_show` card drops once the next patient is called, or when nobody is still waiting. An `estimate_drift` card drops once `lastSentWaitMin` equals `waitEstimateMin` for that patient.
+
+Every scenario webhook includes `providers` (every provider and status), `rooms` (every room and status), `affected_patient_ids`, and `affected_patients` (full records). Do not treat someone as free unless that object's `status` is `available`.
+
+`room.down` includes:
+
+```json
+"room": {
+  "id": "room_syn_3",
+  "name": "Room 3",
+  "status": "down",
+  "down_reason": "Exam light failed (synthetic demo)"
+}
+```
+
+`patient.no_show` includes the patient after the staff button has already set `left`:
+
+```json
+"patient": {
+  "id": "pat_syn_sam",
+  "name": "Sam Okonkwo (synthetic)",
+  "status": "left",
+  "left_reason": "no_show"
+}
+```
+
+The seed calls Sam in Room 2 so that button has a target. Jordan Blake starts called in Room 3 so room-down has someone to move. Alex Rivera is an unacknowledged ESI 2 red flag assigned to Dr. Lee (`prov_syn_lee`). Dr. Patel (`prov_syn_patel`) starts `available`.
+
+`patient.no_response` leaves the patient `called`. The fallback sends one in-app reminder with `changesCare: false` and inserts `mark_no_show`. Approving that task is what sets `left`.
+
+`long_wait` and `estimate_drift` are extra button events. `long_wait` inserts `offer_reschedule` (not `reschedule_followup`). `estimate_drift` updates `waitEstimateMin`, `waitLow`, `waitHigh`, `waitConfidence`, and `lastSentWaitMin`, and sends the update line. It does not insert a task.
+
+Delay and update lines are both `statusPageText` and a non-care `Message`. When the callback sends both `status_page_text_by_patient` and `messages` for the same patient, the status-line map wins. There is no escalation clock.
+
+## `POST /api/clinic/scenario-result`
+
+Headers: bearer token, `x-grokbot: scenario`, `Idempotency-Key`. A present `x-grokbot-signature` is verified with `GROKBOT_SCENARIO_WEBHOOK_SECRET` (that secret wins over the shared secret) and `t` must be within 5 minutes. The handler reads `event` and accepts only `provider.late`, `room.down`, `patient.no_show`, `patient.no_response`, `long_wait`, and `estimate_drift`. It never sets `called`.
+
+```json
+{
+  "idempotency_key": "scenario-result:provider.late:prov_syn_lee:30",
+  "event": "provider.late",
+  "status_page_text_by_patient": {
+    "pat_syn_alex": "We're running behind. Estimated wait about 40 minutes. This is an estimate, not a guarantee. This is not a diagnosis. If this is an emergency call 911."
+  },
+  "wait_updates": [
+    {
+      "patient_id": "pat_syn_alex",
+      "wait_estimate_min": 40,
+      "wait_low": 32,
+      "wait_high": 52,
+      "confidence": "low"
+    }
+  ],
+  "messages": [
+    {
+      "patient_id": "pat_syn_alex",
+      "changes_care": false,
+      "body": "Hi Alex Rivera (synthetic), this is Maize Urgent Care. We're running behind. Your estimated wait is now about 40 minutes. This is an estimate, not a guarantee. Your status page will update if that changes. This is not a diagnosis. If this is an emergency call 911."
+    }
+  ],
+  "tasks": [
+    {
+      "type": "reassign_provider",
+      "requires_approval": true,
+      "title": "Reassign Alex Rivera (synthetic)",
+      "rationale": "Dr. Lee (synthetic) is 30 minutes late. Dr. Patel (synthetic) has status available.",
+      "recommended_action": "Move Alex Rivera (synthetic) to Dr. Patel (synthetic), or keep Dr. Lee (synthetic).",
+      "expected_benefit": "About 30 minutes less wait if Dr. Patel (synthetic) is available.",
+      "payload": {
+        "patient_id": "pat_syn_alex",
+        "from_provider_id": "prov_syn_lee",
+        "to_provider_id": "prov_syn_patel"
+      }
+    }
+  ]
+}
+```
+
+`confidence` must be `low`, `medium`, or `high`. A message with `changes_care: true` is not sent. Task types the callback may insert include `reassign_provider`, `reassign_room`, `mark_no_show`, and `offer_reschedule`. The server forces `requiresApproval: true`. Approving `reassign_room`, `mark_no_show`, or `offer_reschedule` uses the same staff approve route as `publish_avs`.
+
+`200`: `{ "event": "provider.late", "task_ids": [], "ignored": ["called"], "replayed": false }`.
+

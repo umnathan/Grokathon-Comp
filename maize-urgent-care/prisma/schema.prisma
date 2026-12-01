@@ -48,6 +48,9 @@ enum TaskType {
   publish_avs
   book_followup
   reassign_provider
+  reassign_room
+  mark_no_show
+  offer_reschedule
   cancel_visit
   reschedule_followup
   escalate_beyond_notify
@@ -112,6 +115,10 @@ model Patient {
   triageReason           String?
   recommendedRole        String?
   waitEstimateMin        Int?
+  waitLow                Int?
+  waitHigh               Int?
+  waitConfidence         String?
+  lastSentWaitMin        Int?
   statusPageText         String?
   leftReason             LeftReason?
   roomId                 String?
