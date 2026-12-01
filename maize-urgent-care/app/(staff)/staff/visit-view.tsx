@@ -570,7 +570,8 @@ function DischargeProgress({ events, visit }: { events: StaffEventJson[]; visit:
   const published = events.findLast((event) => event.type === "avs.approved");
   const hasPublished = Boolean(visit.avsApprovedAt || published);
   const hasDraft = Boolean(visit.avsDraft || drafted || hasPublished);
-  const draftSource = drafted?.actor === "grok_comp_bot_2" ? "Grok · Discharge"
+  const draftSource = drafted?.idempotencyKey.startsWith("hist:") ? "Simulated Grok · sample history"
+    : drafted?.actor === "grok_comp_bot_2" ? "Grok · Discharge"
     : drafted?.actor === "system" ? "App fallback"
     : drafted?.actor === "staff" ? "Staff" : "Source unavailable";
   const steps = [
