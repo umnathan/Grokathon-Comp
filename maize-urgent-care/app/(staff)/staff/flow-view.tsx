@@ -8,7 +8,7 @@ import type { FlowPlan } from "@/lib/flow";
 import { useStaffLocation } from "./staff-location";
 import { EsiBadge } from "./ui";
 
-export function FlowView() {
+export function FlowView({ embedded = false }: { embedded?: boolean }) {
   const { location } = useStaffLocation();
   const [plan, setPlan] = useState<FlowPlan | null>(null);
   const [failed, setFailed] = useState(false);
@@ -34,7 +34,7 @@ export function FlowView() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Flow optimizer</h1>
+          {embedded ? null : <h1 className="text-2xl font-semibold">Flow optimizer</h1>}
           <p className="mt-1 max-w-3xl text-sm text-[#00274c]/75">
             Grok re-plans each clinic every few seconds: it tries different call orders, predicts each one, and picks the one with the least waiting.
             Urgent patients and red flags always stay first.

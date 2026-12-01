@@ -9,6 +9,7 @@ import { findMaizeLocation } from "@/lib/locations";
 import { useStaffLocation } from "./staff-location";
 import { useStaffName } from "./staff-identity";
 import { BoardRail } from "./board-rail";
+import { FlowView } from "./flow-view";
 import type { ClinicFlow, FlowPlan } from "@/lib/flow";
 import { BodyDot, EsiBadge, PainPill, WaitBar, esiBorder, painScore, symptomSummary } from "./ui";
 import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardOrder";
@@ -44,6 +45,24 @@ export function StaffBoard() {
   const [leftReasons, setLeftReasons] = useState<Record<string, string>>({});
   const [reloadToken, setReloadToken] = useState(0);
   const [flow, setFlow] = useState<FlowPlan | null>(null);
+  const [mode, setModeState] = useState<"board" | "flow">("board");
+
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get("view") === "flow") setModeState("flow");
+    } catch {}
+  }, []);
+
+  function setMode(next: "board" | "flow") {
+    setModeState(next);
+    try {
+      const url = new URL(window.location.href);
+      if (next === "flow") url.searchParams.set("view", "flow");
+      else url.searchParams.delete("view");
+      window.history.replaceState(null, "", url.toString());
+      window.scrollTo({ top: 0 });
+    } catch {}
+  }
   const [refreshRequested, setRefreshRequested] = useState(false);
   const [search, setSearch] = useState("");
   const [longestWaitFirst, setLongestWaitFirst] = useState(false);
@@ -255,22 +274,34 @@ export function StaffBoard() {
     { label: "Open red flags", value: board ? patients.filter((p) => p.unacknowledgedRedFlags.length > 0).length : "—", note: "pinned to the top", alert: patients.some((p) => p.unacknowledgedRedFlags.length > 0) },
   ];
 
-  return (
-    <div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Clinic Command Center</h1>
-          <p className="mt-1 text-sm text-[#00274c]/75">
-            <span className="font-semibold text-[#00274c]">{location?.name.en ?? "All clinics"}</span> · Red flags pinned first, then ESI 1→5, then earliest arrival.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="flex items-center gap-2 text-sm text-[#00274c]/70">
-            <span className={`h-2 w-2 rounded-full ${loadError ? "bg-amber-500" : "bg-emerald-500"}`} aria-hidden="true" />
-            {board ? (
-              <>{loadError ? "Last updated " : "Live · "}<time dateTime={board.generatedAt}>{formatClock(board.generatedAt)} ET</time></>
-            ) : loadError ? "Board unavailable" : "Loading the board"}
-          </p>
+  const toggle = (
+    <div className="flex rounded-full border border-[#00274c]/20 bg-white p-1 shadow-sm" role="tablist" aria-label="Board view">
+      {([["board", "▦ Command center"], ["flow", "🧠 Flow optimizer"]] as const).map(([value, label]) => (
+        <button key={value} type="button" role="tab" aria-selected={mode === value} onClick={() => setMode(value)}
+          className={`cursor-pointer rounded-full px-4 py-1.5 text-sm font-semibold transition ${mode === value ? "bg-[#00274c] text-[#ffcb05]" : "text-[#00274c] hover:bg-slate-100"}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const header = (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 className="text-2xl font-semibold">{mode === "flow" ? "Flow optimizer" : "Clinic Command Center"}</h1>
+        <p className="mt-1 text-sm text-[#00274c]/75">
+          <span className="font-semibold text-[#00274c]">{location?.name.en ?? "All clinics"}</span>
+          {mode === "flow" ? " · the best call order right now, and why" : " · Red flags pinned first, then ESI 1→5, then earliest arrival."}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="flex items-center gap-2 text-sm text-[#00274c]/70">
+          <span className={`h-2 w-2 rounded-full ${loadError ? "bg-amber-500" : "bg-emerald-500"}`} aria-hidden="true" />
+          {board ? (
+            <>{loadError ? "Last updated " : "Live · "}<time dateTime={board.generatedAt}>{formatClock(board.generatedAt)} ET</time></>
+          ) : loadError ? "Board unavailable" : "Loading the board"}
+        </p>
+        {mode === "board" ? (
           <button
             type="button"
             className={outlineButton}
@@ -282,8 +313,24 @@ export function StaffBoard() {
           >
             {refreshRequested ? "Refreshing…" : "Refresh"}
           </button>
-        </div>
+        ) : null}
+        {toggle}
       </div>
+    </div>
+  );
+
+  if (mode === "flow") {
+    return (
+      <div>
+        {header}
+        <div className="mt-2"><FlowView embedded /></div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {header}
 
       <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {metrics.map((metric) => (
@@ -394,6 +441,7 @@ export function StaffBoard() {
         pending={pending}
         callError={callError}
         onCallNext={(id, next) => void callNext(id, next)}
+        onOpenFlow={() => setMode("flow")}
         flow={flow}
       />
       </div>
