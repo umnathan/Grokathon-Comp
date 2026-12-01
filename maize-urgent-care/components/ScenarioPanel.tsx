@@ -24,7 +24,7 @@ export function ScenarioPanel() {
     <div>
       <h1 className="text-3xl font-semibold text-[#00274c]">Scenario</h1>
       <p className="mt-2 max-w-xl text-sm text-[#00274c]/80">
-        Each button writes the same event a real disruption would, then asks Clinic Pulse what to do. Sam Okonkwo is already called in Room 2, so the no-show buttons have someone to use. Alex Rivera is assigned to Dr. Lee.
+        Each button writes the same event a real disruption would, then asks Clinic Pulse what to do. Sam Okonkwo is called in Room 2. Jordan Blake is called in Room 3, so Room 3 down has someone to move. Alex Rivera is assigned to Dr. Lee.
       </p>
       {notice ? <p className="mt-4 rounded-2xl border border-[#00274c]/15 bg-white px-4 py-3 text-sm">{notice}</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">
