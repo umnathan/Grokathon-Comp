@@ -23,6 +23,10 @@ export type CheckInInput = {
   allergies?: string;
   medications?: string;
   medicalHistory?: string;
+  emergencyName?: string;
+  emergencyPhone?: string;
+  emergencyRelationship?: string;
+  preferredPharmacy?: string;
 };
 
 export class CheckInError extends Error {
@@ -94,7 +98,14 @@ export function parseCheckIn(body: unknown): CheckInInput {
     if (typeof value !== "string") return undefined;
     return value.trim().slice(0,500) || undefined;
   }
-  return { name, dob, phone, reason, symptoms, pain, bodyArea, bodyView, checkInFor, caregiverRelationship, insuranceCoverage, insurancePlan, insuranceMemberId, insuranceGroupId, symptomOnset, allergies: optionalNote(record.allergies), medications: optionalNote(record.medications), medicalHistory: optionalNote(record.medicalHistory) };
+  const emergencyName = optionalNote(record.emergencyName)?.slice(0,100);
+  const emergencyPhone = optionalNote(record.emergencyPhone);
+  const emergencyRelationship = optionalNote(record.emergencyRelationship)?.slice(0,50);
+  if (emergencyName || emergencyPhone || emergencyRelationship) {
+    if (!emergencyName || !emergencyPhone || !/^\d{3}-\d{3}-\d{4}$/.test(emergencyPhone)) throw new CheckInError("Enter an emergency contact name and 10-digit phone number, or leave the section blank.");
+  }
+  const preferredPharmacy = optionalNote(record.preferredPharmacy)?.slice(0,150);
+  return { emergencyName, emergencyPhone, emergencyRelationship, preferredPharmacy, name, dob, phone, reason, symptoms, pain, bodyArea, bodyView, checkInFor, caregiverRelationship, insuranceCoverage, insurancePlan, insuranceMemberId, insuranceGroupId, symptomOnset, allergies: optionalNote(record.allergies), medications: optionalNote(record.medications), medicalHistory: optionalNote(record.medicalHistory) };
 }
 
 function stringField(value: unknown, label: string): string {
@@ -166,6 +177,10 @@ export async function createCheckIn(input: CheckInInput) {
       allergies: input.allergies ?? null,
       medications: input.medications ?? null,
       medical_history: input.medicalHistory ?? null,
+      emergency_name: input.emergencyName ?? null,
+      emergency_phone: input.emergencyPhone ?? null,
+      emergency_relationship: input.emergencyRelationship ?? null,
+      preferred_pharmacy: input.preferredPharmacy ?? null,
       pain: input.pain,
     },
   });
