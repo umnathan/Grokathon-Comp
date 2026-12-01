@@ -1,4 +1,5 @@
 /** Live-board ordering from SPEC.md §7. Pure helpers, no database. */
+import type { BodyPin } from "@/lib/bodyPin";
 
 export const LIVE_BOARD_STATUSES = [
   "checked_in",
@@ -37,6 +38,7 @@ export type BoardPatient = {
   symptoms: string;
   bodyArea: string | null;
   bodyView: string | null;
+  bodyPin: BodyPin | null;
   status: string;
   arrivedAt: string;
   esiLevel: number | null;

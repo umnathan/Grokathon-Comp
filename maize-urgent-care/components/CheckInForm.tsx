@@ -6,6 +6,7 @@ import Link from "next/link";
 import { LanguageSwitch, usePatientLanguage, bodyRegionLabel } from "./PatientLanguage";
 
 import { BodyModel3D } from "@/components/BodyModel3D";
+import type { BodyPin } from "@/lib/bodyPin";
 import { DEFAULT_LOCATION, findMaizeLocation, MAIZE_LOCATIONS, type LocationId } from "@/lib/locations";
 
 const SYMPTOMS = [
@@ -86,6 +87,7 @@ export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLoc
   const [pain, setPain] = useState(0);
   const [view, setView] = useState<"front" | "back">("front");
   const [bodyArea, setBodyArea] = useState<string | null>(null);
+  const [bodyPin, setBodyPin] = useState<BodyPin | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editingFromReview, setEditingFromReview] = useState(false);
   const [showFieldErrors, setShowFieldErrors] = useState(false);
@@ -182,6 +184,7 @@ export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLoc
           pain,
           bodyArea,
           bodyView: view,
+          bodyPin: bodyArea === "general" ? null : bodyPin,
         }),
       });
       const body = (await response.json()) as { id?: string; error?: string };
@@ -387,7 +390,7 @@ export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLoc
           <p className="mb-3 text-sm text-[#00274C]/80">{tr("Drop a pin where it hurts. Rotate the body to reach the back or sides, or choose No specific spot for symptoms like fever.")}</p>
           <FieldError id="body" message={fieldErrors.body} />
           <div className="premium-card premium-stage p-4">
-            <BodyModel3D view={view} selected={bodyArea} onSelect={setBodyArea} onViewChange={setView} language={language} />
+            <BodyModel3D view={view} selected={bodyArea} onSelect={setBodyArea} onViewChange={setView} language={language} pin={bodyPin} onPinChange={setBodyPin} />
           </div>
         </section>
       ) : null}

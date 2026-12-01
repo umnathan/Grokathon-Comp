@@ -14,7 +14,7 @@ Phone check-in with a tap-where-it-hurts body map (`react-body-highlighter`), sm
 
 ### 3D body map
 
-Step 3 of check-in shows a rotatable WebGL body (three.js) built from the CC0 MakeHuman STLs in `public/models/` (female and male; the patient picks one). Patients tap the spot that hurts to drop a pin. `lib/bodyRegions3d.ts` maps the tapped point to the same `body_area` ids triage and the staff board already use, so the webhook payload is unchanged. A region list and the original SVG map remain as fallbacks when WebGL is unavailable.
+Step 3 of check-in shows a rotatable WebGL body (three.js) built from the CC0 MakeHuman STLs in `public/models/` (female and male; the patient picks one). Patients tap the spot that hurts to drop a pin. `lib/bodyRegions3d.ts` maps the tapped point to the same `body_area` ids triage and the staff board already use, so the webhook payload is unchanged. A region list and the original SVG map remain as fallbacks when WebGL is unavailable. The exact pin (model, point, and surface normal) is saved on `Patient.bodyPin`, sent as `body_pin` in the `patient.checked_in` event, and shown read-only on the staff visit page under "Where it hurts". Visits without a pin show one at the middle of the reported area.
 
 ### Messages
 

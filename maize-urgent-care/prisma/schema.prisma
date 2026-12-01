@@ -102,6 +102,7 @@ model Patient {
   symptoms               String
   bodyArea               String?
   bodyView               String?
+  bodyPin                Json?
   checkInCode            String        @unique
   status                 PatientStatus @default(checked_in)
   esiLevel               Int?

@@ -1,5 +1,6 @@
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
+import { type BodyPin, parseBodyPin } from "@/lib/bodyPin";
 import { appendEvent } from "@/lib/events";
 import { DEFAULT_LOCATION, findMaizeLocation, type LocationId } from "@/lib/locations";
 import { runTriageFallback } from "@/lib/triage";
@@ -15,6 +16,7 @@ export type CheckInInput = {
   pain: number;
   bodyArea: string;
   bodyView: "front" | "back";
+  bodyPin?: BodyPin | null;
   checkInFor?: "self" | "dependent";
   caregiverRelationship?: "parent" | "guardian" | "other";
   insuranceCoverage?: "not_provided" | "insured" | "self_pay" | "unsure";
@@ -109,7 +111,7 @@ export function parseCheckIn(body: unknown): CheckInInput {
     if (!emergencyName || !emergencyPhone || !/^\d{3}-\d{3}-\d{4}$/.test(emergencyPhone)) throw new CheckInError("Enter an emergency contact name and 10-digit phone number, or leave the section blank.");
   }
   const preferredPharmacy = optionalNote(record.preferredPharmacy)?.slice(0,150);
-  return { locationId: location.id, emergencyName, emergencyPhone, emergencyRelationship, preferredPharmacy, name, dob, phone, reason, symptoms, pain, bodyArea, bodyView, checkInFor, caregiverRelationship, insuranceCoverage, insurancePlan, insuranceMemberId, insuranceGroupId, symptomOnset, allergies: optionalNote(record.allergies), medications: optionalNote(record.medications), medicalHistory: optionalNote(record.medicalHistory) };
+  return { bodyPin: bodyArea === "general" ? null : parseBodyPin(record.bodyPin), locationId: location.id, emergencyName, emergencyPhone, emergencyRelationship, preferredPharmacy, name, dob, phone, reason, symptoms, pain, bodyArea, bodyView, checkInFor, caregiverRelationship, insuranceCoverage, insurancePlan, insuranceMemberId, insuranceGroupId, symptomOnset, allergies: optionalNote(record.allergies), medications: optionalNote(record.medications), medicalHistory: optionalNote(record.medicalHistory) };
 }
 
 function stringField(value: unknown, label: string): string {
@@ -147,6 +149,7 @@ export async function createCheckIn(input: CheckInInput) {
       symptoms,
       bodyArea: input.bodyArea,
       bodyView: input.bodyView,
+      bodyPin: input.bodyPin ?? undefined,
       checkInCode,
       status: "checked_in",
       isDiagnosis: false,
@@ -167,6 +170,7 @@ export async function createCheckIn(input: CheckInInput) {
       check_in_code: checkInCode,
       body_area: input.bodyArea,
       body_view: input.bodyView,
+      body_pin: input.bodyPin ?? null,
       symptoms,
       dob: input.dob,
       phone: input.phone,
