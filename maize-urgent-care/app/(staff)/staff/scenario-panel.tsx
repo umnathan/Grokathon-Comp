@@ -23,7 +23,7 @@ const drills = [
   {
     key: "noshow",
     title: "Patient no-show",
-    detail: "Marks Alex Rivera as a no-show and frees the room.",
+    detail: "Marks Grokky Balboa as a no-show and frees the room.",
     path: "/api/staff/scenarios/no-show",
   },
 ];

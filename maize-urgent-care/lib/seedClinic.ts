@@ -37,7 +37,7 @@ const patients: SeedPatient[] = [
   {
     id: PAT_SYN_ALEX,
     visitId: VISIT_SYN_ALEX,
-    name: "Alex Rivera (synthetic)",
+    name: "Grokky Balboa",
     age: 34,
     symptoms: "Chest tightness walking up stairs since this morning",
     bodyArea: "chest",
@@ -54,7 +54,7 @@ const patients: SeedPatient[] = [
   {
     id: PAT_SYN_JORDAN,
     visitId: VISIT_SYN_JORDAN,
-    name: "Jordan Blake (synthetic)",
+    name: "Ada Byte",
     age: 27,
     symptoms: "Twisted a knee playing basketball yesterday",
     bodyArea: "knees",
@@ -68,7 +68,7 @@ const patients: SeedPatient[] = [
   {
     id: PAT_SYN_SAM,
     visitId: VISIT_SYN_SAM,
-    name: "Sam Okonkwo (synthetic)",
+    name: "Rob Ott",
     age: 41,
     symptoms: "Sore throat and a mild headache since last night",
     bodyArea: "head",
@@ -82,7 +82,7 @@ const patients: SeedPatient[] = [
   {
     id: PAT_SYN_RILEY,
     visitId: VISIT_SYN_RILEY,
-    name: "Riley Chen (synthetic)",
+    name: "Holly Lucination",
     age: 19,
     symptoms: "Needs a look at a small rash on the arm",
     bodyArea: "upper-arm",
