@@ -32,9 +32,28 @@ export function EsiBadge({ level, size = "sm" }: { level: number | null; size?: 
 
 const BACK = new Set(["upper-back", "mid-back", "lower-back", "buttocks"]);
 
+/** Older check-ins used side-less names ("upper-arm", "knees"); map them to a body-model region. */
+export function resolveBodyArea(area: string | null): string | null {
+  if (!area || area === "general") return area;
+  if (BODY_PARTS.some((p) => p.id === area)) return area;
+  const singular = area.replace(/s$/, "");
+  for (const candidate of [`right-${area}`, `right-${singular}`, singular]) {
+    if (BODY_PARTS.some((p) => p.id === candidate)) return candidate;
+  }
+  return area;
+}
+
+export function bodyAreaLabel(area: string | null, view?: string | null): string {
+  if (!area) return "Not recorded";
+  if (area === "general") return "No specific spot (general symptoms)";
+  const part = BODY_PARTS.find((p) => p.id === resolveBodyArea(area));
+  const label = part?.label ?? area.replaceAll("-", " ");
+  return `${label.charAt(0).toUpperCase()}${label.slice(1)}${view === "back" ? " (back)" : ""}`;
+}
+
 /** Tiny body figure with a dot where the patient pinned their pain. */
 export function BodyDot({ area, size = 58 }: { area: string | null; size?: number }) {
-  const part = BODY_PARTS.find((p) => p.id === area);
+  const part = BODY_PARTS.find((p) => p.id === resolveBodyArea(area));
   const back = area ? BACK.has(area) : false;
   return (
     <figure className="flex shrink-0 flex-col items-center" title={part ? `${part.label}${back ? " (back)" : ""}` : area === "general" ? "No specific spot" : "No body area"}>

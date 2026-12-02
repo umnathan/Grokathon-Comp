@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { RoomsView } from "../rooms-view";
 
 export const metadata: Metadata = {
-  title: "Rooms · Maize Urgent Care",
+  title: "Rooms",
 };
 
 export default function StaffRoomsPage() {

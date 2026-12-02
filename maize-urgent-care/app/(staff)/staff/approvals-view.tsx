@@ -142,6 +142,9 @@ export function ApprovalsInbox() {
                   <Link href={`/staff/patients/${task.patient.id}`} className="font-semibold underline underline-offset-4">{task.patient.name}</Link>
                   <EsiBadge level={task.patient.esiLevel} />
                   <span className="text-xs text-[#00274c]/65">{task.patient.locationName} · {task.patient.checkInCode}</span>
+                  {task.status === "pending" && ["left", "completed"].includes(task.patient.status) && !["publish_avs", "book_followup", "send_care_message", "reschedule_followup"].includes(task.type) ? (
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold">Patient already {task.patient.status === "left" ? "left" : "discharged"}: reject to close</span>
+                  ) : null}
                 </p>
               ) : null}
 

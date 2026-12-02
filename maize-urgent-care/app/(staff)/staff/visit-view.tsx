@@ -12,6 +12,7 @@ import { MessagesPanel } from "./messages-panel";
 import { PatientPinPanel } from "./pin-panel";
 import { IntakeCard } from "./intake-card";
 import { asRecord, formatWhen, statusLabel } from "./format";
+import { EsiBadge, PainPill, painScore } from "./ui";
 
 type VisitJson = {
   id: string;
@@ -140,35 +141,55 @@ export function VisitDetail({ patientId }: { patientId: string }) {
           Back to the board
         </Link>
       </p>
-      <h1 className="mt-3 text-2xl font-semibold">{patient.name}</h1>
-      {patient.locationName ? <p className="mt-1 text-sm">{patient.locationName} · {patient.checkInCode}</p> : null}
-      <IntakeCard payload={intakeData} submittedAt={intake?.occurredAt ?? null} bodyArea={patient.bodyArea} bodyView={patient.bodyView} />
-      <CareFocusControl
-        key={`${patient.id}:${patient.careFocus}`}
-        current={patient.careFocus}
-        editable={["checked_in", "triaging", "waiting", "escalated"].includes(patient.status)}
-        pending={pending}
-        onSave={(careFocus) => void run("care-focus", `/api/staff/patients/${patient.id}`, "PATCH", { careFocus })}
-      />
-      {detail.doctorAvailability ? <DoctorMatch availability={detail.doctorAvailability} /> : null}
-      <p className="mt-2 text-sm text-[#00274c]/75">
-        Red flags and ESI stay on the live board. This page starts, completes, and closes the visit.
-        The summary stays hidden from the patient until it is approved. Refreshes every 3 seconds.
-      </p>
-      <VisitActions
-        patientId={patient.id}
-        status={patient.status}
-        pending={pending}
-        leftReason={leftReason}
-        onLeftReason={setLeftReason}
-        onRun={(key, url, body) => void run(key, url, "POST", body)}
-      />
+      <section className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#00274c]/15 bg-white p-5">
+        <div>
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
+            {patient.name} <EsiBadge level={patient.esiLevel} size="lg" />
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-sm font-semibold">{statusLabel(patient.status)}</span>
+            <PainPill score={painScore(patient.symptoms)} />
+          </h1>
+          <p className="mt-1 text-sm text-[#00274c]/70">
+            {patient.locationName} · {patient.checkInCode} · arrived {formatWhen(patient.arrivedAt)} ET
+            {patient.roomName ? ` · ${patient.roomName}` : ""}{patient.providerName ? ` · ${patient.providerName}` : ""}
+            {patient.queuePosition != null && ["waiting", "escalated"].includes(patient.status) ? ` · #${patient.queuePosition} in line` : ""}
+          </p>
+        </div>
+        <VisitActions
+          patientId={patient.id}
+          locationId={patient.locationId}
+          status={patient.status}
+          pending={pending}
+          leftReason={leftReason}
+          onLeftReason={setLeftReason}
+          onRun={(key, url, body) => void run(key, url, "POST", body)}
+        />
+      </section>
       {actionError ? (
-        <p className="mt-3 text-sm" role="alert">
+        <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-900" role="alert">
           {actionError}
         </p>
       ) : null}
-      {visit ? (
+      {patient.unacknowledgedRedFlags.length ? (
+        <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-900">
+          🚩 Unacknowledged red flag: {patient.unacknowledgedRedFlags.join(", ")}. Acknowledge it on the board before this patient or anyone behind them can be called.
+        </p>
+      ) : null}
+      <IntakeCard payload={intakeData} submittedAt={intake?.occurredAt ?? null} bodyArea={patient.bodyArea} bodyView={patient.bodyView} symptoms={patient.symptoms} />
+      <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <PatientPinPanel bodyArea={patient.bodyArea} bodyView={patient.bodyView} pin={patient.bodyPin} />
+        <div className="space-y-4">
+          <CareFocusControl
+            key={`${patient.id}:${patient.careFocus}`}
+            current={patient.careFocus}
+            editable={["checked_in", "triaging", "waiting", "escalated"].includes(patient.status)}
+            pending={pending}
+            onSave={(careFocus) => void run("care-focus", `/api/staff/patients/${patient.id}`, "PATCH", { careFocus })}
+          />
+          {detail.doctorAvailability ? <DoctorMatch availability={detail.doctorAvailability} /> : null}
+          <MessagesPanel patientId={patient.id} />
+        </div>
+      </div>
+      {visit && (["in_progress", "completed"].includes(patient.status) || visit.avsDraft) ? (
         <AvsPanel
           visit={visit}
           draft={draft}
@@ -221,10 +242,6 @@ export function VisitDetail({ patientId }: { patientId: string }) {
         <Fact label="Triage" value={patient.triageReason ?? "No triage note yet."} wide />
         <Fact label="Status line" value={patient.statusPageText ?? "No status line yet."} wide />
       </dl>
-
-      <PatientPinPanel bodyArea={patient.bodyArea} bodyView={patient.bodyView} pin={patient.bodyPin} />
-
-      <MessagesPanel patientId={patient.id} />
 
       <section className="mt-6 rounded-2xl border border-[#00274c]/15 bg-white p-5">
         <h2 className="text-lg font-semibold">Red flags</h2>
@@ -364,6 +381,7 @@ function eventSummary(event: StaffEventJson): string {
 
 function VisitActions({
   patientId,
+  locationId,
   status,
   pending,
   leftReason,
@@ -371,6 +389,7 @@ function VisitActions({
   onRun,
 }: {
   patientId: string;
+  locationId: string;
   status: string;
   pending: string | null;
   leftReason: string;
@@ -382,7 +401,17 @@ function VisitActions({
   );
   if (status !== "called" && status !== "in_progress" && !canLeave) return null;
   return (
-    <div className="mt-4 flex flex-wrap items-end gap-3">
+    <div className="flex flex-wrap items-center gap-2">
+      {status === "waiting" || status === "escalated" ? (
+        <button
+          type="button"
+          className={blueButton}
+          disabled={pending !== null}
+          onClick={() => onRun("call", "/api/rooms/call-next", { locationId, patientId })}
+        >
+          {pending === "call" ? "Calling…" : "Call to a room"}
+        </button>
+      ) : null}
       {status === "called" ? (
         <button
           type="button"
@@ -404,6 +433,9 @@ function VisitActions({
         </button>
       ) : null}
       {canLeave ? (
+        <details className="relative">
+          <summary className="cursor-pointer list-none rounded-full border border-[#00274c]/25 px-4 py-2 text-sm font-semibold hover:bg-slate-50">Mark left…</summary>
+          <div className="absolute right-0 z-20 mt-2 w-64 rounded-xl border border-[#00274c]/15 bg-white p-3 shadow-lg">
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
@@ -428,6 +460,8 @@ function VisitActions({
             {pending === "left" ? "Saving…" : "Mark left"}
           </button>
         </form>
+          </div>
+        </details>
       ) : null}
     </div>
   );

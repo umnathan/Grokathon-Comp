@@ -8,6 +8,7 @@ import { sendJson } from "./api-client";
 import { formatElapsed, formatWhen, statusLabel } from "./format";
 import { useStaffLocation } from "./staff-location";
 import { EsiBadge } from "./ui";
+import type { FlowPlan } from "@/lib/flow";
 
 type RoomJson = {
   id: string;
@@ -44,6 +45,21 @@ export function RoomsView() {
   const [statusFilter, setStatusFilter] = useState<(typeof ROOM_FILTERS)[number]>("all");
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);
+  const [flow, setFlow] = useState<FlowPlan | null>(null);
+
+  // Who the flow plan would call next at each clinic, so room buttons only offer calls that can work.
+  useEffect(() => {
+    let ignore = false;
+    async function load() {
+      try {
+        const response = await fetch("/api/staff/flow", { cache: "no-store" });
+        if (response.ok && !ignore) setFlow((await response.json()) as FlowPlan);
+      } catch {}
+    }
+    void load();
+    const timer = setInterval(() => void load(), 4000);
+    return () => { ignore = true; clearInterval(timer); };
+  }, [reloadToken]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -131,7 +147,12 @@ export function RoomsView() {
     setPending(key);
     setActionError(null);
     try {
-      await sendJson("/api/rooms/call-next", "POST", { locationId: room.locationId, roomId: room.id });
+      const next = flow?.clinics.find((clinic) => clinic.locationId === room.locationId)?.next;
+      await sendJson("/api/rooms/call-next", "POST", {
+        locationId: room.locationId,
+        roomId: room.id,
+        ...(next && !next.blockedByFlag ? { patientId: next.patientId, ...(next.callableNow ? { providerId: next.doctorId } : {}) } : {}),
+      });
       reload();
     } catch (error) {
       setActionError({
@@ -168,6 +189,19 @@ export function RoomsView() {
     all: workspaceRooms.filter((room) => room.locationId === clinic.id),
   }));
   const now = lastRefresh ?? Date.now();
+  const clinicPlan = (room: RoomJson) => flow?.clinics.find((clinic) => clinic.locationId === room.locationId);
+  const callable = (room: RoomJson) => {
+    const plan = clinicPlan(room);
+    return !flow || Boolean(plan?.next && !plan.next.blockedByFlag && plan.next.callableNow);
+  };
+  const callLabel = (room: RoomJson) => {
+    const plan = clinicPlan(room);
+    if (!flow) return "Call next patient here";
+    if (!plan?.next) return "No one waiting";
+    if (plan.next.blockedByFlag) return "Acknowledge red flag first";
+    if (!plan.next.callableNow) return `Doctor free in ~${Math.max(1, plan.next.etaMin)} min`;
+    return `Call ${plan.next.name.split(" ")[0]} here`;
+  };
 
   return (
     <div>
@@ -262,8 +296,8 @@ export function RoomsView() {
 
                       <div className="mt-3">
                         {room.status === "available" ? (
-                          <button type="button" className={`${blueButton} w-full`} disabled={pending !== null} onClick={() => void callNextPatient(room)}>
-                            {pending === callKey ? "Calling…" : "Call next patient here"}
+                          <button type="button" className={`${blueButton} w-full`} disabled={pending !== null || !callable(room)} onClick={() => void callNextPatient(room)}>
+                            {pending === callKey ? "Calling…" : callLabel(room)}
                           </button>
                         ) : null}
                         {room.status === "cleaning" ? (
