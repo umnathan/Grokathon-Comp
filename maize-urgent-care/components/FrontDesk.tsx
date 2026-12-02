@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MAIZE_LOCATIONS, type LocationWait } from "@/lib/locations";
+import { clinicHourLabel, clinicHoursStatus, MAIZE_LOCATIONS, type LocationWait } from "@/lib/locations";
 import { LanguageSwitch, usePatientLanguage } from "./PatientLanguage";
 
 type Wait = { generatedAt: string; locations: (LocationWait & { walkInWaitMin: number | null })[] };
@@ -29,12 +29,14 @@ export function FrontDesk() {
   useEffect(()=>{try{setSavedVisit(sessionStorage.getItem("maize-last-visit"));}catch{}},[]);
   const [wait, setWait] = useState<Wait | null>(null);
   const [waitUnavailable, setWaitUnavailable] = useState(false);
+  const [clinicTime, setClinicTime] = useState<Date | null>(null);
   const [visits, setVisits] = useState<VisitLink[]>([]);
   const demoVisits = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
+      setClinicTime(new Date());
       try {
         const response = await fetch("/api/wait-estimate", { cache: "no-store" });
         if (!response.ok) throw new Error("Could not load wait estimates.");
@@ -123,16 +125,27 @@ export function FrontDesk() {
             {MAIZE_LOCATIONS.map((location) => {
               const queue = wait?.locations.find((entry) => entry.locationId === location.id);
               const minutes = queue?.walkInWaitMin;
+              const schedule = clinicTime ? clinicHoursStatus(location, clinicTime) : null;
+              const nextHour = schedule ? clinicHourLabel(schedule.nextHour, language) : "";
+              const closed = schedule?.open === false;
+              const hoursLabel = schedule?.open
+                ? (es ? `Abierta hasta las ${nextHour} ET` : `Open until ${nextHour} ET`)
+                : (es ? `Cerrada · abre ${schedule?.tomorrow ? "mañana " : ""}a las ${nextHour} ET`
+                  : `Closed · opens ${schedule?.tomorrow ? "tomorrow " : ""}at ${nextHour} ET`);
               return (
                 <li key={location.id} className="maize-home-location flex min-w-0 flex-col p-4">
                   <h3 className="text-base font-bold">{location.name[language]}</h3>
-                  <p className="maize-home-muted mt-1 text-xs">{es ? "Horario diario" : "Daily hours"} · {location.hours[language]}</p>
+                  <div className="mt-1 space-y-1 text-xs">
+                    <p className="maize-home-muted">{es ? "Horario diario" : "Daily hours"} · {location.hours[language]}</p>
+                    {schedule ? <p className={`font-semibold ${schedule.open ? "text-emerald-800" : "text-amber-900"}`}>{hoursLabel}</p> : null}
+                  </div>
                   <div className="maize-home-estimate my-3 min-h-[3.5rem] pt-3">
                     {!queue ? (
                       waitUnavailable ? <p className="text-sm">{es ? "Fila no disponible" : "Queue unavailable"}</p> : <p className="premium-skeleton h-5 w-3/4"><span className="sr-only">{tr("Checking the board…")}</span></p>
                     ) : (
                       <>
                         <p className="maize-home-wait font-semibold">
+                          {closed && minutes != null ? <span className="maize-home-muted text-xs">{es ? "Estimación de demostración" : "Demo estimate"} · </span> : null}
                           {minutes == null ? (es ? "Estimación no disponible" : "Estimate unavailable")
                             : minutes <= 5 ? (es ? "Poca o ninguna espera" : "Little to no wait")
                             : (es ? `Unos ${minutes} min` : `About ${minutes} min`)}
@@ -141,8 +154,8 @@ export function FrontDesk() {
                       </>
                     )}
                   </div>
-                  <Link href={`/check-in?location=${location.id}`} className="maize-home-check-in mt-auto" aria-label={es ? `Registrarse en ${location.name.es}` : `Check in at ${location.name.en}`}>
-                    {es ? "Registrarme" : "Check in"} <span aria-hidden="true">→</span>
+                  <Link href={`/check-in?location=${location.id}`} className="maize-home-check-in mt-auto" aria-label={es ? `${closed ? "Registro demo" : "Registrarme"} en ${location.name.es}` : `${closed ? "Demo check-in" : "Check in"} at ${location.name.en}`}>
+                    {closed ? (es ? "Registro demo" : "Demo check-in") : (es ? "Registrarme" : "Check in")} <span aria-hidden="true">→</span>
                   </Link>
                 </li>
               );
