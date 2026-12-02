@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { DISCLAIMER } from "@/lib/copy";
@@ -14,7 +15,7 @@ export default function StaffLayout({
       <header className="sticky top-0 z-30 border-b border-[#00274c]/15 bg-[#00274c] text-[#ffcb05] shadow-sm">
         <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-8 lg:px-10">
           <Link href="/staff" className="flex items-center gap-2 text-lg font-semibold">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#ffcb05] text-base font-black text-[#00274c]" aria-hidden="true">+</span>
+            <Image src="/icon.svg" alt="" width={32} height={32} className="size-8 shrink-0 rounded-lg ring-1 ring-[#ffcb05]/40" />
             <span>Maize Urgent Care<span className="ml-2 text-sm font-medium text-[#ffcb05]/80">Staff</span></span>
           </Link>
           <div className="order-last w-full lg:order-none lg:w-auto"><StaffNav /></div>
