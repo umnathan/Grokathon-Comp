@@ -8,6 +8,21 @@ import { LanguageSwitch, usePatientLanguage } from "./PatientLanguage";
 type Wait = { generatedAt: string; locations: (LocationWait & { walkInWaitMin: number | null })[] };
 type VisitLink = { id: string; name: string; status: string };
 
+const afterCheckIn = [
+  {
+    en: { title: "Keep your check-in code", detail: "Your visit page shows the code you can give staff when they ask." },
+    es: { title: "Guarda tu código de registro", detail: "El código aparece en la página de tu visita. Muéstraselo al personal cuando te lo pida." },
+  },
+  {
+    en: { title: "Watch for your room", detail: "Keep your visit page open. It will tell you when it’s your turn and where to go." },
+    es: { title: "Consulta la sala asignada", detail: "Mantén abierta la página de tu visita. Ahí verás cuándo es tu turno y adónde ir." },
+  },
+  {
+    en: { title: "Find your visit summary", detail: "Return to your visit page after staff publish your summary. You can read or download it there." },
+    es: { title: "Consulta el resumen de tu visita", detail: "Vuelve a la página de tu visita cuando el personal publique el resumen. Podrás leerlo o descargarlo allí." },
+  },
+];
+
 export function FrontDesk() {
   const { language, chooseLanguage, tr } = usePatientLanguage();
   const [savedVisit,setSavedVisit]=useState<string|null>(null);
@@ -135,6 +150,20 @@ export function FrontDesk() {
           </ul>
         </section>
       </div>
+
+      <section className="mt-5" aria-labelledby="maize-after-check-in">
+        <h2 id="maize-after-check-in" className="font-serif text-2xl leading-tight">
+          {es ? "¿Qué pasa después de registrarte?" : "What happens after check-in?"}
+        </h2>
+        <ol className="mt-3 grid gap-3 md:grid-cols-3">
+          {afterCheckIn.map((step) => (
+            <li key={step.en.title} className="rounded-xl border border-[#00274C]/15 border-t-2 border-t-[#FFCB05] bg-white px-4 py-3">
+              <h3 className="text-sm font-bold">{step[language].title}</h3>
+              <p className="maize-home-muted mt-1 text-sm leading-relaxed">{step[language].detail}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
 
       <details id="maize-demo-visits" ref={demoVisits} className="premium-card mt-5 scroll-mt-4 p-4">
         <summary className="cursor-pointer text-sm font-semibold">{language==="es"?"Visitas de demostración":"Demo visit directory"}</summary>
