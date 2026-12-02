@@ -88,3 +88,92 @@ body {
 .premium-patient .premium-document {border-top:5px solid #ffcb05;box-shadow:var(--premium-shadow);}
 @media(prefers-reduced-motion:reduce){.premium-patient *, .premium-patient *::before,.premium-patient *::after {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important;}}
 @media print {.premium-patient,.premium-patient[data-theme="dark"] {background:white!important;color:#00274c!important;}.premium-patient .premium-document {box-shadow:none;border:0;border-top:4px solid #00274c;}.premium-patient .premium-document p {color:#00274c!important;}.premium-patient .premium-sticky {display:none!important;}}
+
+.maize-home-grid {
+  display: grid;
+  grid-template-areas: "intro" "clinics" "photo";
+  gap: 1rem;
+}
+.maize-home-intro {
+  grid-area: intro;
+  align-self: center;
+  padding: .625rem 0 .25rem 1rem;
+  border-inline-start: 4px solid var(--maize);
+}
+.maize-home-title {
+  font-size: clamp(2rem, 4.2vw, 3.25rem);
+  font-weight: 600;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+.maize-home-muted { color: var(--premium-muted); }
+.maize-home-track { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.maize-home-photo {
+  grid-area: photo;
+  position: relative;
+  min-height: 10rem;
+  overflow: hidden;
+  border-radius: 1.25rem 1.25rem 1.25rem .35rem;
+  background: var(--blue);
+  border-bottom: 4px solid var(--maize);
+}
+.maize-home-clinics {
+  grid-area: clinics;
+  padding: 1rem;
+  border: 1px solid var(--premium-border);
+  border-radius: 1.25rem;
+  background: var(--premium-surface);
+  box-shadow: var(--premium-shadow);
+}
+.maize-home-location {
+  border: 1px solid var(--premium-border);
+  border-radius: .85rem;
+  background: #f8f7f2;
+}
+.premium-patient[data-theme="dark"] .maize-home-location { background: #142135; }
+.maize-home-estimate { border-top: 1px solid var(--premium-border); }
+.maize-home-wait { line-height: 1.25; }
+.maize-home-check-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-height: 44px;
+  padding: .55rem .8rem;
+  border-radius: .55rem;
+  background: var(--maize);
+  color: var(--blue);
+  font-size: .875rem;
+  font-weight: 700;
+}
+.maize-home-check-in:hover { background: #ffda47; }
+@media (max-width: 767px) {
+  .maize-home-location {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: .75rem;
+  }
+  .maize-home-location > :not(.maize-home-check-in) { grid-column: 1; }
+  .maize-home-location .maize-home-estimate {
+    min-height: 0;
+    margin: .5rem 0 0;
+    padding: 0;
+    border-top: 0;
+  }
+  .maize-home-location .maize-home-check-in {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+    margin-top: 0;
+  }
+}
+@media (min-width: 768px) {
+  .maize-home-grid {
+    grid-template-areas: "intro photo" "clinics clinics";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.25rem 2rem;
+  }
+  .maize-home-intro { padding-inline-start: 1.5rem; }
+  .maize-home-photo { min-height: clamp(12rem, 22vw, 16rem); }
+  .maize-home-clinics { padding: 1.15rem 1.25rem; }
+}

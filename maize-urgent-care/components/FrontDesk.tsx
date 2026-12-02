@@ -1,7 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MAIZE_LOCATIONS, type LocationWait } from "@/lib/locations";
 import { LanguageSwitch, usePatientLanguage } from "./PatientLanguage";
 
@@ -15,6 +16,7 @@ export function FrontDesk() {
   const [wait, setWait] = useState<Wait | null>(null);
   const [waitUnavailable, setWaitUnavailable] = useState(false);
   const [visits, setVisits] = useState<VisitLink[]>([]);
+  const demoVisits = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,80 +61,86 @@ export function FrontDesk() {
   }).format(new Date(wait.generatedAt)) : null;
 
   return (
-    <main lang={language} className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs font-bold uppercase tracking-[0.18em]">{es ? "Clínicas ficticias" : "Fictional clinics"}</p>
-        <LanguageSwitch language={language} onChange={chooseLanguage}/>
-      </header>
-
-      <section className="mt-8">
-        <h1 className="mt-5 max-w-xl font-serif text-4xl leading-[1.05] sm:text-5xl lg:text-6xl text-[#00274C]">
-          {tr("Get care. Skip the paperwork.")}
-        </h1>
-        <p className="mt-4 text-lg leading-relaxed text-[#00274C]/80">
-          {tr("Check in from your phone and follow your visit in real time.")}
-        </p>
-      </section>
-
-      <section className="mt-8" aria-labelledby="maize-locations">
-        <h2 id="maize-locations" className="font-serif text-3xl">{es ? "Elige una clínica" : "Choose a location"}</h2>
-        <p className="mt-2 max-w-2xl text-sm text-[#00274C]/80">
-          {es ? "Compara las estimaciones para una nueva llegada. Tu espera puede variar según la urgencia y la disponibilidad del personal." : "Compare estimates for new arrivals. Your wait may vary by urgency and staff availability."}
-        </p>
-        {waitUnavailable ? <p role="status" className="mt-3 text-sm">{es ? "No se pudo actualizar la fila. Mostramos los últimos datos disponibles." : "The queue couldn’t refresh. Any figures shown are from the last update."}</p> : null}
-        <ul className="mt-4 grid gap-4 md:grid-cols-3">
-          {MAIZE_LOCATIONS.map((location) => {
-            const queue = wait?.locations.find((entry) => entry.locationId === location.id);
-            const minutes = queue?.walkInWaitMin;
-            return (
-              <li key={location.id} className="premium-navy flex flex-col p-5 sm:p-6">
-                <h3 className="font-serif text-2xl">{location.name[language]}</h3>
-                <p className="mt-1 text-sm text-white/80">{es ? "Horario diario de demostración" : "Daily demo hours"} · {location.hours[language]}</p>
-                <div className="my-4 border-t border-white/20 pt-4">
-                  {!queue ? (
-                    waitUnavailable ? <p>{es ? "Fila no disponible" : "Queue unavailable"}</p> : <p className="premium-skeleton h-6 w-3/4"><span className="sr-only">{tr("Checking the board…")}</span></p>
-                  ) : (
-                    <>
-                      <p className="text-xs text-white/85">{es ? "Espera estimada para una nueva llegada" : "Estimated wait for a new walk-in"}</p>
-                      <p className="mt-1 font-semibold text-[#FFCB05]">
-                        {minutes == null ? (es ? "Estimación no disponible" : "Estimate unavailable")
-                          : minutes <= 5 ? (es ? "Poca o ninguna espera" : "Little to no wait")
-                          : (es ? `Unos ${minutes} min` : `About ${minutes} min`)}
-                      </p>
-                      <p className="mt-2 text-sm text-white">{es ? `${queue.queueCount} ${queue.queueCount === 1 ? "persona" : "personas"} en espera` : `${queue.queueCount} ${queue.queueCount === 1 ? "person" : "people"} waiting`}</p>
-                      {updatedAt && minutes != null ? (
-                        <p className="mt-1 text-xs text-white/75">{es ? "Última actualización" : "Last updated"} <time dateTime={wait?.generatedAt}>{updatedAt} {es ? "hora del Este" : "ET"}</time></p>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-                <Link href={`/check-in?location=${location.id}`} className="premium-primary mt-auto" aria-label={es ? `Registrarse en ${location.name.es}` : `Check in at ${location.name.en}`}>
-                  {tr("Start check-in →")}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      {savedVisit?<section className="premium-card mt-5 flex flex-wrap items-center justify-between gap-4 p-5">
-        <div><h2 className="font-semibold">{language==="es"?"Continuar tu visita":"Resume your visit"}</h2><p className="text-sm text-[#00274C]/70">{language==="es"?"Abre la visita guardada en esta pestaña.":"Reopen the visit saved in this tab."}</p></div>
-        <Link href={"/patients/"+encodeURIComponent(savedVisit)} className="rounded-full bg-[#00274C] px-4 py-2 text-sm font-semibold text-white">{language==="es"?"Abrir visita":"Open visit"}</Link>
-        <button type="button" onClick={()=>{try{sessionStorage.removeItem("maize-last-visit");}catch{}setSavedVisit(null);}} className="text-sm underline">{language==="es"?"Olvidar":"Forget visit"}</button>
-      </section>:null}
-      <section className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4" aria-label={tr("How it works")}>
-        {[["01", "Check in"], ["02", "Track your visit"], ["03", "Review summary"]].map(([number, label]) => (
-          <div key={number} className="premium-card flex items-center gap-4 p-4 sm:block sm:p-6 sm:text-center">
-            <p className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FFCB05] text-xs font-bold text-[#00274C] sm:mx-auto">{number}</p>
-            <p className="text-sm font-semibold text-[#00274C] sm:mt-3">{tr(label)}</p>
+    <main lang={language} className="maize-home mx-auto w-full max-w-6xl px-5 py-5 sm:px-8 sm:py-7">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="maize-home-muted text-xs font-semibold">{es ? "Demostración con clínicas ficticias" : "Fictional clinic demo"}</p>
+        <LanguageSwitch language={language} onChange={chooseLanguage} />
+      </div>
+      <div className="maize-home-grid">
+        <section className="maize-home-intro" aria-labelledby="maize-home-title">
+          <h1 id="maize-home-title" className="maize-home-title max-w-lg font-serif">
+            {es ? "Atención urgente, más cerca de casa." : "Urgent care, closer to home."}
+          </h1>
+          <p className="maize-home-muted mt-3 max-w-sm text-sm leading-relaxed sm:text-base">
+            {es ? "Compara las esperas, regístrate desde tu teléfono y sigue tu visita en tiempo real." : "Compare clinic waits, check in from your phone, and follow your visit in real time."}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4">
+            <Link className="maize-home-track inline-flex min-h-10 items-center gap-2 text-sm font-semibold" href={savedVisit ? `/patients/${encodeURIComponent(savedVisit)}` : "#maize-demo-visits"}
+              onClick={() => { if (!savedVisit && demoVisits.current) demoVisits.current.open = true; }}>
+              {savedVisit ? (es ? "Continuar tu visita" : "Resume your visit") : (es ? "Ver visitas de demostración" : "Find a demo visit")}
+              <span aria-hidden="true">{savedVisit ? "→" : "↓"}</span>
+            </Link>
+            {savedVisit ? (
+              <button type="button" onClick={() => {
+                try { sessionStorage.removeItem("maize-last-visit"); } catch {}
+                setSavedVisit(null);
+              }} className="maize-home-muted min-h-10 text-xs underline underline-offset-4">
+                {es ? "Olvidar visita guardada" : "Forget saved visit"}
+              </button>
+            ) : null}
           </div>
-        ))}
-      </section>
+        </section>
+        <div className="maize-home-photo">
+          <Image src="/maize-clinic-lobby.webp" alt="" fill sizes="(min-width: 1152px) 530px, (min-width: 768px) 48vw, calc(100vw - 40px)" className="object-cover object-center" />
+        </div>
+        <section className="maize-home-clinics" aria-labelledby="maize-locations">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
+            <h2 id="maize-locations" className="font-serif text-2xl leading-tight sm:text-[1.75rem]">{es ? "Elige una clínica" : "Choose a clinic"}</h2>
+            {updatedAt ? (
+              <p className="maize-home-muted text-xs">
+                {es ? "Última actualización" : "Last updated"} <time dateTime={wait?.generatedAt}>{updatedAt} {es ? "hora del Este" : "ET"}</time>
+              </p>
+            ) : null}
+          </div>
+          <p className="maize-home-muted mt-1 text-sm">
+            {es ? "Espera estimada para una nueva llegada. Puede variar según la urgencia y la disponibilidad del personal." : "Estimated waits for new arrivals. Your wait may vary by urgency and staff availability."}
+          </p>
+          {waitUnavailable ? <p role="status" className="mt-2 text-sm">{es ? "No se pudo actualizar la fila. Los datos visibles corresponden a la última actualización." : "The queue couldn’t refresh. Any figures shown are from the last update."}</p> : null}
+          <ul className="mt-3 grid gap-3 md:grid-cols-3">
+            {MAIZE_LOCATIONS.map((location) => {
+              const queue = wait?.locations.find((entry) => entry.locationId === location.id);
+              const minutes = queue?.walkInWaitMin;
+              return (
+                <li key={location.id} className="maize-home-location flex min-w-0 flex-col p-4">
+                  <h3 className="text-base font-bold">{location.name[language]}</h3>
+                  <p className="maize-home-muted mt-1 text-xs">{es ? "Horario diario" : "Daily hours"} · {location.hours[language]}</p>
+                  <div className="maize-home-estimate my-3 min-h-[3.5rem] pt-3">
+                    {!queue ? (
+                      waitUnavailable ? <p className="text-sm">{es ? "Fila no disponible" : "Queue unavailable"}</p> : <p className="premium-skeleton h-5 w-3/4"><span className="sr-only">{tr("Checking the board…")}</span></p>
+                    ) : (
+                      <>
+                        <p className="maize-home-wait font-semibold">
+                          {minutes == null ? (es ? "Estimación no disponible" : "Estimate unavailable")
+                            : minutes <= 5 ? (es ? "Poca o ninguna espera" : "Little to no wait")
+                            : (es ? `Unos ${minutes} min` : `About ${minutes} min`)}
+                        </p>
+                        <p className="maize-home-muted mt-1 text-xs">{es ? `${queue.queueCount} ${queue.queueCount === 1 ? "persona" : "personas"} en espera` : `${queue.queueCount} ${queue.queueCount === 1 ? "person" : "people"} waiting`}</p>
+                      </>
+                    )}
+                  </div>
+                  <Link href={`/check-in?location=${location.id}`} className="maize-home-check-in mt-auto" aria-label={es ? `Registrarse en ${location.name.es}` : `Check in at ${location.name.en}`}>
+                    {es ? "Registrarme" : "Check in"} <span aria-hidden="true">→</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </div>
 
-      <details className="premium-card mt-8 p-5">
+      <details id="maize-demo-visits" ref={demoVisits} className="premium-card mt-5 scroll-mt-4 p-4">
         <summary className="cursor-pointer text-sm font-semibold">{language==="es"?"Visitas de demostración":"Demo visit directory"}</summary>
         <p className="mb-2 mt-3 text-xs font-semibold text-[#00274C]/70">{tr("Hackathon demo · Synthetic data only")}</p>
-        <h2 className="text-sm font-semibold tracking-[0.16em] text-[#00274C]">{tr("DEMO VISITS")}</h2>
         {visits.length === 0 ? (
           <p className="mt-2 text-sm text-[#00274C]/70">{tr("No visits yet.")}</p>
         ) : (
