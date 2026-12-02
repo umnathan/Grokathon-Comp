@@ -10,6 +10,7 @@ import { useStaffLocation } from "./staff-location";
 import { useStaffName } from "./staff-identity";
 import { BoardRail } from "./board-rail";
 import { FlowView } from "./flow-view";
+import { GrokStatusBadge } from "./grok-status";
 import type { ClinicFlow, FlowPlan } from "@/lib/flow";
 import { BodyDot, EsiBadge, PainPill, WaitBar, esiBorder, painScore, symptomSummary } from "./ui";
 import type { BoardPatient, BoardResponse, QueueGroup } from "@/lib/staff/boardOrder";
@@ -346,6 +347,7 @@ export function StaffBoard() {
             <>{loadError ? "Last updated " : "Live · "}<time dateTime={board.generatedAt}>{formatClock(board.generatedAt)} ET</time></>
           ) : loadError ? "Board unavailable" : "Loading the board"}
         </p>
+        <GrokStatusBadge />
         {mode === "board" ? (
           <button
             type="button"

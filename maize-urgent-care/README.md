@@ -24,6 +24,10 @@ The visit page has a message thread with the front desk. Grok auto-acknowledges 
 
 `lib/flow.ts` re-plans each clinic on every staff poll. It searches call orders for ESI 3–5 patients (every order up to 8 patients, local search above that), simulates each one forward with doctor and room assignment, and keeps the plan with the lowest urgency-weighted wait plus penalties for passing quoted estimates. Red flags and ESI 1–2 are locked first and re-checked by call-next on the server. The board's Flow plan panel and `/staff/flow` show the next call, why, the runner-up counterfactual, and the gain over first-come; patients see the live ETA; plan changes are logged as `flow.plan_updated`. `POST /api/rooms/call-next` accepts optional `patientId`, `roomId`, and `providerId`. The Rush hour drill adds synthetic waiting patients at Maize East.
 
+### Grok connection and safety net
+
+The staff board header shows whether Grok is linked (token, app URL, and both webhook URLs set) and when each workflow last answered (`GET /api/staff/grok-status`; never returns URLs or the token). If Grok accepts a webhook but has not called back within 60 seconds, `lib/grokWatchdog.ts` runs the same local fallback (patient stuck in `triaging`, or a completed visit with no summary draft) and logs `grok.timeout`. It runs on staff and patient reads, since Vercel has no background timer. A late Grok callback is then rejected (triage) or replays the stored result (discharge), so nothing is applied twice.
+
 ## Staff app (`/staff`)
 
 Live board sorted by urgency, rooms, visit detail, after-visit summary, and follow-up.

@@ -9,6 +9,7 @@ import {
   keyFromRequest,
   withIdempotency,
 } from "@/lib/idempotency";
+import { rescueStalledGrokWork } from "@/lib/grokWatchdog";
 import { loadPatientStatus } from "@/lib/patientView";
 import { readSignedJson, WebhookSignatureError } from "@/lib/webhooks";
 
@@ -30,6 +31,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  await rescueStalledGrokWork();
   const status = await loadPatientStatus(id);
   if (!status) {
     return Response.json({ error: "Patient not found." }, { status: 404 });
