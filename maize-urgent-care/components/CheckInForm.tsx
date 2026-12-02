@@ -262,51 +262,57 @@ export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLoc
             <FieldError id="dob" message={fieldErrors.dob} />
           </label>
           <Field id="phone" error={fieldErrors.phone} label={tr(checkInFor==="dependent"?"Caregiver’s phone":"Phone")} value={phone} onChange={(value) => setPhone(formatPhone(value))} autoComplete="tel-national" inputMode="tel" placeholder="734-555-0100" />
-          <fieldset className="mt-2 border-t border-[#00274C]/15 pt-5 sm:col-span-2">
-            <legend className="sr-only">{tr("Insurance information")}</legend>
-            <h2 className="text-lg font-semibold">{tr("Insurance information")} <span className="text-xs font-normal text-[#00274C]/70">{tr("(optional)")}</span></h2>
-            <p className="mt-1 text-xs text-[#00274C]/70">{tr("Fictional coverage only. Use made-up member and group numbers, never your real insurance card.")}</p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <label className="block text-sm font-semibold">{tr("Coverage")}
-                <select value={insuranceCoverage} onChange={e=>{setInsuranceCoverage(e.target.value);setInsurancePlan("");setMemberId("");setGroupId("");}} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
-                  <option value="not_provided">{tr("Skip for now")}</option><option value="insured">{tr("I have insurance")}</option><option value="self_pay">{tr("Self-pay / uninsured")}</option><option value="unsure">{tr("Not sure")}</option>
-                </select>
-              </label>
-              {insuranceCoverage==="insured"?<label className="block text-sm font-semibold">{tr("Example plan type")}
-                <select value={insurancePlan} onChange={e=>setInsurancePlan(e.target.value)} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
-                  <option value="">{tr("Choose plan type (optional)")}</option><option value="demo_commercial">{tr("Commercial / employer plan")}</option><option value="demo_medicaid">{tr("Medicaid")}</option><option value="demo_medicare">{tr("Medicare")}</option><option value="demo_other">{tr("Other plan")}</option>
-                </select>
-              </label>:null}
-              {insuranceCoverage==="insured" ? <>
-                <label className="block text-sm font-semibold">{tr("Member ID (fictional)")}
-                  <div className="mt-1 flex items-center rounded-xl border border-[#00274C]/20 bg-white"><span className="pl-3 text-xs text-[#00274C]/60">DEMO-</span><input value={memberId} onChange={e=>setMemberId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,16))} placeholder="123456789" autoComplete="off" className="w-full min-w-0 rounded-xl px-2 py-3 font-normal"/></div>
+          <details className="rounded-xl border border-[#00274C]/15 p-4 sm:col-span-2">
+            <summary className="cursor-pointer text-sm font-semibold">
+              {es ? "Más información para la clínica" : "More information for the clinic"} <span className="font-normal">{tr("(optional)")}</span>
+            </summary>
+            <fieldset className="mt-4">
+              <legend className="sr-only">{tr("Insurance information")}</legend>
+              <h2 className="text-sm font-semibold">{tr("Insurance information")}</h2>
+              <p className="mt-1 text-xs text-[#00274C]/70">{tr("Fictional coverage only. Use made-up member and group numbers, never your real insurance card.")}</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-semibold">{tr("Coverage")}
+                  <select value={insuranceCoverage} onChange={e=>{setInsuranceCoverage(e.target.value);setInsurancePlan("");setMemberId("");setGroupId("");}} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+                    <option value="not_provided">{tr("Skip for now")}</option><option value="insured">{tr("I have insurance")}</option><option value="self_pay">{tr("Self-pay / uninsured")}</option><option value="unsure">{tr("Not sure")}</option>
+                  </select>
                 </label>
-                <label className="block text-sm font-semibold">{tr("Group number (fictional)")}
-                  <div className="mt-1 flex items-center rounded-xl border border-[#00274C]/20 bg-white"><span className="pl-3 text-xs text-[#00274C]/60">DEMO-</span><input value={groupId} onChange={e=>setGroupId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,16))} placeholder="100200" autoComplete="off" className="w-full min-w-0 rounded-xl px-2 py-3 font-normal"/></div>
-                </label>
-                <div className="sm:col-span-2 rounded-2xl bg-[#00274C] p-5 text-white" aria-label={es?"Vista previa de tarjeta ficticia":"Fictional insurance card preview"}>
-                  <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold tracking-widest text-[#FFCB05]">MAIZE DEMO HEALTH</p><p className="mt-1 text-sm">{es?"Tarjeta de ejemplo":"Sample insurance card"}</p></div><span className="rounded-full border border-white/30 px-2 py-1 text-xs">{es?"NO VÁLIDA":"NOT VALID"}</span></div>
-                  <p className="mt-5 break-words text-lg font-semibold">{name|| (es?"Paciente de ejemplo":"Sample patient")}</p>
-                  <div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-white/70">{es?"Afiliación":"Member ID"}</p><p className="break-all font-mono text-sm">DEMO-{memberId||"••••••"}</p></div><div><p className="text-xs text-white/70">{es?"Grupo":"Group number"}</p><p className="break-all font-mono text-sm">DEMO-{groupId||"••••••"}</p></div></div>
-                  <p className="mt-4 text-xs text-white/75">{es?"No acredita cobertura ni sirve para facturación.":"Not proof of coverage or valid for billing."}</p>
-                </div>
-                <button type="button" onClick={()=>{setMemberId("123456789");setGroupId("100200");}} className="text-sm font-semibold underline underline-offset-4 cursor-pointer sm:col-span-2 text-left">{tr("Use sample insurance numbers")}</button>
-              </>:null}
-            </div>
-          </fieldset>
-          <details className="sm:col-span-2 rounded-2xl border border-[#00274C]/15 p-4">
-            <summary className="cursor-pointer font-semibold">{es?"Contacto de emergencia (opcional)":"Emergency contact (optional)"}</summary>
-            <p className="mt-2 text-xs text-[#00274C]/70">{es?"Usa solamente datos ficticios.":"Use fictional contact details only."}</p>
-            <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              <Field id="emergency-name" error={fieldErrors["emergency-name"]} label={es?"Nombre del contacto":"Contact name"} value={emergencyName} onChange={v=>setEmergencyName(v.slice(0,100))} placeholder={es?"Nombre ficticio":"Fictional name"}/>
-              <Field id="emergency-phone" error={fieldErrors["emergency-phone"]} label={es?"Teléfono de contacto":"Contact phone"} value={emergencyPhone} onChange={v=>setEmergencyPhone(formatPhone(v))} inputMode="tel" placeholder="734-555-0101"/>
-              <Field label={es?"Relación con el paciente":"Relationship to patient"} value={emergencyRelationship} onChange={v=>setEmergencyRelationship(v.slice(0,50))} placeholder={es?"Ej. familiar":"e.g. family member"}/>
+                {insuranceCoverage==="insured"?<label className="block text-sm font-semibold">{tr("Example plan type")}
+                  <select value={insurancePlan} onChange={e=>setInsurancePlan(e.target.value)} className="mt-1 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+                    <option value="">{tr("Choose plan type (optional)")}</option><option value="demo_commercial">{tr("Commercial / employer plan")}</option><option value="demo_medicaid">{tr("Medicaid")}</option><option value="demo_medicare">{tr("Medicare")}</option><option value="demo_other">{tr("Other plan")}</option>
+                  </select>
+                </label>:null}
+                {insuranceCoverage==="insured" ? <>
+                  <label className="block text-sm font-semibold">{tr("Member ID (fictional)")}
+                    <div className="mt-1 flex items-center rounded-xl border border-[#00274C]/20 bg-white"><span className="pl-3 text-xs text-[#00274C]/60">DEMO-</span><input value={memberId} onChange={e=>setMemberId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,16))} placeholder="123456789" autoComplete="off" className="w-full min-w-0 rounded-xl px-2 py-3 font-normal"/></div>
+                  </label>
+                  <label className="block text-sm font-semibold">{tr("Group number (fictional)")}
+                    <div className="mt-1 flex items-center rounded-xl border border-[#00274C]/20 bg-white"><span className="pl-3 text-xs text-[#00274C]/60">DEMO-</span><input value={groupId} onChange={e=>setGroupId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,16))} placeholder="100200" autoComplete="off" className="w-full min-w-0 rounded-xl px-2 py-3 font-normal"/></div>
+                  </label>
+                  <div className="sm:col-span-2 rounded-2xl bg-[#00274C] p-5 text-white" aria-label={es?"Vista previa de tarjeta ficticia":"Fictional insurance card preview"}>
+                    <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold tracking-widest text-[#FFCB05]">MAIZE DEMO HEALTH</p><p className="mt-1 text-sm">{es?"Tarjeta de ejemplo":"Sample insurance card"}</p></div><span className="rounded-full border border-white/30 px-2 py-1 text-xs">{es?"NO VÁLIDA":"NOT VALID"}</span></div>
+                    <p className="mt-5 break-words text-lg font-semibold">{name|| (es?"Paciente de ejemplo":"Sample patient")}</p>
+                    <div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-white/70">{es?"Afiliación":"Member ID"}</p><p className="break-all font-mono text-sm">DEMO-{memberId||"••••••"}</p></div><div><p className="text-xs text-white/70">{es?"Grupo":"Group number"}</p><p className="break-all font-mono text-sm">DEMO-{groupId||"••••••"}</p></div></div>
+                    <p className="mt-4 text-xs text-white/75">{es?"No acredita cobertura ni sirve para facturación.":"Not proof of coverage or valid for billing."}</p>
+                  </div>
+                  <button type="button" onClick={()=>{setMemberId("123456789");setGroupId("100200");}} className="text-sm font-semibold underline underline-offset-4 cursor-pointer sm:col-span-2 text-left">{tr("Use sample insurance numbers")}</button>
+                </>:null}
+              </div>
+            </fieldset>
+            <fieldset className="mt-4 border-t border-[#00274C]/15 pt-4">
+              <legend className="sr-only">{es ? "Contacto de emergencia" : "Emergency contact"}</legend>
+              <h2 className="text-sm font-semibold">{es ? "Contacto de emergencia" : "Emergency contact"}</h2>
+              <p className="mt-2 text-xs text-[#00274C]/70">{es?"Usa solamente datos ficticios.":"Use fictional contact details only."}</p>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                <Field id="emergency-name" error={fieldErrors["emergency-name"]} label={es?"Nombre del contacto":"Contact name"} value={emergencyName} onChange={v=>setEmergencyName(v.slice(0,100))} placeholder={es?"Nombre ficticio":"Fictional name"}/>
+                <Field id="emergency-phone" error={fieldErrors["emergency-phone"]} label={es?"Teléfono de contacto":"Contact phone"} value={emergencyPhone} onChange={v=>setEmergencyPhone(formatPhone(v))} inputMode="tel" placeholder="734-555-0101"/>
+                <Field label={es?"Relación con el paciente":"Relationship to patient"} value={emergencyRelationship} onChange={v=>setEmergencyRelationship(v.slice(0,50))} placeholder={es?"Ej. familiar":"e.g. family member"}/>
+              </div>
+            </fieldset>
+            <div className="mt-4 border-t border-[#00274C]/15 pt-4">
+              <Field label={es?"Farmacia preferida":"Preferred pharmacy"} value={preferredPharmacy} onChange={v=>setPreferredPharmacy(v.slice(0,150))} placeholder={es?"Ej. Farmacia de demostración, Ann Arbor":"e.g. Demo Pharmacy, Ann Arbor"}/>
+              <p className="mt-2 text-xs text-[#00274C]/70">{es?"Solo una preferencia ficticia; no se enviarán recetas.":"Fictional preference only; no prescriptions are sent."}</p>
             </div>
           </details>
-          <div className="sm:col-span-2 rounded-2xl border border-[#00274C]/15 p-4">
-            <Field label={es?"Farmacia preferida (opcional)":"Preferred pharmacy (optional)"} value={preferredPharmacy} onChange={v=>setPreferredPharmacy(v.slice(0,150))} placeholder={es?"Ej. Farmacia de demostración, Ann Arbor":"e.g. Demo Pharmacy, Ann Arbor"}/>
-            <p className="mt-2 text-xs text-[#00274C]/70">{es?"Solo una preferencia ficticia; no se enviarán recetas.":"Fictional preference only; no prescriptions are sent."}</p>
-          </div>
         </section>
       ) : null}
 
@@ -355,11 +361,6 @@ export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLoc
               <FieldError id="other" message={fieldErrors.other} />
             </label>:null}
           </div>
-          <label className="block text-sm font-semibold">{tr("When did the symptoms start? (optional)")}
-            <select value={symptomOnset} onChange={e=>setSymptomOnset(e.target.value)} className="mt-2 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
-              <option value="">{tr("Select duration")}</option><option value="today">{tr("Today")}</option><option value="1-2 days">{tr("1–2 days ago")}</option><option value="3-7 days">{tr("3–7 days ago")}</option><option value="over a week">{tr("More than a week ago")}</option><option value="unsure">{tr("Not sure")}</option>
-            </select>
-          </label>
           <div>
             <p className="text-sm font-semibold">{tr("Pain right now:")} {pain} / 10</p>
             <input
@@ -373,8 +374,15 @@ export function CheckInForm({ initialLocation = DEFAULT_LOCATION }: { initialLoc
             />
             <div className="flex justify-between text-xs text-[#00274C]/70"><span>{tr("0 · No pain")}</span><span>{tr("10 · Worst pain")}</span></div>
           </div>
-          <details className="rounded-2xl border border-[#00274C]/15 p-4" open>
-            <summary className="cursor-pointer font-semibold">{tr("Medical background (optional)")}</summary>
+          <details className="rounded-xl border border-[#00274C]/15 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">
+              {es ? "Más información para la clínica" : "More information for the clinic"} <span className="font-normal">{tr("(optional)")}</span>
+            </summary>
+            <label className="mt-3 block text-sm font-semibold">{tr("When did the symptoms start? (optional)")}
+              <select value={symptomOnset} onChange={e=>setSymptomOnset(e.target.value)} className="mt-2 w-full rounded-xl border border-[#00274C]/20 bg-white px-4 py-3 font-normal">
+                <option value="">{tr("Select duration")}</option><option value="today">{tr("Today")}</option><option value="1-2 days">{tr("1–2 days ago")}</option><option value="3-7 days">{tr("3–7 days ago")}</option><option value="over a week">{tr("More than a week ago")}</option><option value="unsure">{tr("Not sure")}</option>
+              </select>
+            </label>
             <p className="mt-2 text-xs text-[#00274C]/70">{tr("Fictional details only. Leave blank if you prefer to discuss them with staff.")}</p>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <Field label={tr("Medication allergies")} value={allergies} onChange={setAllergies} placeholder={tr("None known, or list allergies")} />

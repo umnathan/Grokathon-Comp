@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PatientActions } from "./PatientActions";
 import { PatientMessages, type PatientThreadMessage } from "./PatientMessages";
+import { DISCLAIMER } from "@/lib/copy";
 import { findMaizeLocation } from "@/lib/locations";
 
 type TimelineStep={status:string;label:string;state:"done"|"current"|"upcoming"};
@@ -27,7 +28,7 @@ const nextActions: Record<string, { en: string; es: string }> = {
   escalated: { en: "Speak directly with clinic staff.", es: "Habla directamente con el personal de la clínica." },
   called: { en: "Ask clinic staff for directions to your room.", es: "Pregunta al personal de la clínica cómo llegar a tu sala." },
   in_progress: { en: "Follow the instructions from your care team.", es: "Sigue las indicaciones de tu equipo de atención." },
-  completed: { en: "Check below for your after-visit summary.", es: "Consulta abajo el resumen de tu visita." },
+  completed: { en: "Your summary is awaiting staff approval.", es: "El personal aún tiene que aprobar el resumen de tu visita." },
   left: { en: "Contact the clinic if you have questions about this visit.", es: "Comunícate con la clínica si tienes preguntas sobre esta visita." },
 };
 
@@ -37,7 +38,6 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
   const [language,setLanguage]=useState<"en"|"es">("en");
   const [offline,setOffline]=useState(false);
   const [refresh,setRefresh]=useState(0);
-  const [roomNotice,setRoomNotice]=useState(true);
   const [waitHistory,setWaitHistory]=useState<{minutes:number;at:number}[]>([]);
   const [copyState,setCopyState]=useState<"idle"|"copied"|"failed">("idle");
   const [saveState, setSaveState] = useState<"idle" | "saved" | "failed">("idle");
@@ -65,22 +65,34 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           setStatus(body);
           setMissing(false);
           setOffline(false);
-          setEstimateCheckedAt(body.queuePosition !== null && body.waitEstimateMin !== null ? new Date().toISOString() : null);
+          setEstimateCheckedAt(body.queuePosition !== null && (body.liveEtaMin ?? body.waitEstimateMin) != null ? new Date().toISOString() : null);
         }
       }catch{if(!cancelled)setOffline(true);}
     }
     void load();const timer=window.setInterval(()=>void load(),3000);
     return()=>{cancelled=true;window.clearInterval(timer);};
   },[patientId,refresh]);
-  useEffect(()=>{if(status?.waitEstimateMin!=null&&status.queuePosition!=null){const minutes=status.waitEstimateMin;setWaitHistory(old=>old.at(-1)?.minutes===minutes?old:[...old.slice(-5),{minutes,at:Date.now()}]);}},[status?.waitEstimateMin,status?.queuePosition]);
-  useEffect(()=>{setRoomNotice(true);},[status?.roomName,status?.status]);
+  const waitMinutes = status?.liveEtaMin ?? status?.waitEstimateMin;
+  useEffect(() => {
+    if (waitMinutes == null || status?.queuePosition == null) return;
+    setWaitHistory((old) => old.at(-1)?.minutes === waitMinutes ? old : [...old.slice(-5), { minutes: waitMinutes, at: Date.now() }]);
+  }, [waitMinutes, status?.queuePosition]);
   function chooseLanguage(value:"en"|"es"){
     setLanguage(value);try{localStorage.setItem("maize-language",value);}catch{}
   }
   const date=(value:string)=>new Date(value).toLocaleString(language==="es"?"es-US":"en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"America/Detroit"})+" ET";
-  const nextAction = status?.status === "called" && status.roomName
+  const calledToRoom = status?.status === "called" && Boolean(status.roomName);
+  const summaryReady = status?.status === "completed" && Boolean(status.avs);
+  const nextAction = calledToRoom
     ? t.go + " " + status.roomName + "."
-    : status && nextActions[status.status]?.[language];
+    : summaryReady ? (language === "es" ? "Ya puedes consultar el resumen de tu visita." : "Your visit summary is ready.")
+      : status && nextActions[status.status]?.[language];
+  const statusMessage = status?.statusPageText;
+  const routineRoomMessage = status?.roomName && statusMessage && [
+    `Go to ${status.roomName}. ${DISCLAIMER}`,
+    `Go to ${status.roomName} at ${location?.name.en}. ${DISCLAIMER}`,
+    `A clinician is with you in ${status.roomName}. ${DISCLAIMER}`,
+  ].includes(statusMessage);
   const saveLabel = language === "es" ? "Guardar visita en esta pestaña" : "Save visit in this tab";
   const saveMessage = saveState === "saved"
     ? (language === "es" ? "Guardado. Vuelve a abrir la visita desde el inicio en esta pestaña." : "Saved. Reopen from the homepage in this tab.")
@@ -106,7 +118,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
     const link=document.createElement("a");link.href=url;link.download="maize-after-visit-summary.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   const action="cursor-pointer rounded-xl border border-[#00274C]/20 px-4 py-2.5 text-sm font-semibold transition active:scale-95 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none";
-  return <main lang={language} className="mx-auto min-h-screen w-full max-w-6xl px-5 py-8 text-[#00274C] sm:px-8 lg:px-10 lg:py-12">
+  return <main lang={language} className="mx-auto w-full max-w-6xl px-5 py-5 text-[#00274C] sm:px-8 sm:py-7">
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
       <Link href="/" className="text-sm font-semibold tracking-wider">MAIZE · {t.home}</Link>
       <div className="flex gap-1 rounded-full bg-white p-1 border border-[#00274C]/15" aria-label="Language / Idioma">
@@ -114,23 +126,32 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
       </div>
     </header>
     {missing?<section className="premium-card mt-8 p-8 text-center"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#FFCB05] text-2xl" aria-hidden="true">?</div><h1 className="mt-5 font-serif text-3xl">{t.missing}</h1><Link href="/" className="premium-primary mt-6">{t.home}</Link></section>:!status?<section className="mt-8" aria-label={t.loading}><div className="premium-skeleton h-10 w-2/3"/><div className="mt-6 grid gap-5 lg:grid-cols-2"><div className="premium-skeleton h-60"/><div className="premium-skeleton h-60"/></div></section>:<>
-      <div className="mt-7 flex flex-wrap items-end justify-between gap-3 print:hidden">
-        <div><p className="text-xs font-semibold uppercase tracking-widest">{t.visit}{location ? " · " + location.name[language] : ""}</p><h1 className="mt-2 font-serif text-4xl sm:text-5xl">{status.name}</h1></div>
+      <div className="mt-5 flex flex-wrap items-end justify-between gap-3 print:hidden">
+        <div><p className="text-xs font-semibold">{t.visit}{location ? " · " + location.name[language] : ""}</p><h1 className="mt-1 break-words font-serif text-3xl sm:text-4xl">{status.name}</h1></div>
         <p className="flex items-center gap-2 text-xs font-medium" role="status"><span className={"h-2.5 w-2.5 rounded-full "+(offline?"bg-amber-500":"bg-emerald-600")}/>{offline?t.offline:t.live}</p>
       </div>
-      {status.status==="called"&&status.roomName&&roomNotice?<aside role="alert" className="premium-stage mt-6 rounded-3xl border-2 border-[#00274C] bg-[#FFCB05] p-6 shadow-lg print:hidden"><div className="flex justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest">{language==="es"?"Es tu turno":"It’s your turn"}</p><h2 className="mt-2 text-3xl font-bold">{t.go} {status.roomName}</h2><p className="mt-2 text-sm">{language==="es"?"Muestra tu código al médico junto con tu identificación.":"Show your check-in code to the doctor with your ID."}</p></div><button className="self-start rounded-full border border-[#00274C]/30 px-3 py-2 text-sm font-semibold" onClick={()=>setRoomNotice(false)}>{language==="es"?"Entendido":"Got it"}</button></div></aside>:null}
-      {nextAction && !(status.status === "called" && status.roomName && roomNotice) ? <section className="premium-card mt-6 px-5 py-4 print:hidden" aria-live="polite">
-        <h2 className="text-xs font-bold uppercase tracking-wider">{language === "es" ? "Qué hacer ahora" : "What to do now"}</h2>
-        <p className="mt-1 font-semibold">{nextAction}</p>
-      </section> : null}
-      <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1.35fr] print:hidden">
-        <section className="premium-pass p-5 sm:p-7">
+      {nextAction ? (
+        <section aria-labelledby="visit-next-action" className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#00274C]/15 border-s-4 border-s-[#FFCB05] px-4 py-3 print:hidden sm:px-5 ${calledToRoom ? "bg-[#FFCB05] text-[#00274C]" : "bg-white"}`}>
+          <div key={calledToRoom ? status.roomName : "next-action"} role={calledToRoom ? "alert" : "status"}>
+            <h2 id="visit-next-action" className="text-xs font-bold">{language === "es" ? "Qué hacer ahora" : "What to do now"}</h2>
+            <p className="mt-1 font-semibold">{nextAction}</p>
+            {status.status === "in_progress" && status.roomName ? <p className="mt-1 text-sm">{t.room} · {status.roomName}</p> : null}
+          </div>
+          {summaryReady ? (
+            <a href="#after-visit-summary" className="maize-home-check-in">
+              {language === "es" ? "Ver tu resumen" : "View your summary"} <span aria-hidden="true">↓</span>
+            </a>
+          ) : null}
+        </section>
+      ) : null}
+      <div className="mt-4 grid gap-3 lg:grid-cols-[1fr_1.35fr] print:hidden">
+        <section className="rounded-xl border border-[#00274C]/15 bg-white p-4 sm:p-5">
           <p className="text-sm font-semibold text-emerald-700">✓ {t.confirmed}</p>
-          <p className="mt-4 text-xs font-semibold uppercase tracking-wider">{t.code}</p>
-          <p className="mt-1 select-all break-all font-mono text-3xl font-bold tracking-wider">{status.checkInCode}</p>
+          <p className="mt-3 text-xs font-semibold">{t.code}</p>
+          <p className="mt-1 select-all break-all font-mono text-2xl font-bold tracking-wider">{status.checkInCode}</p>
           <p className="mt-2 text-sm">{t.show}</p>
           <p className="mt-4 text-xs text-[#00274C]/70">{t.arrived}: {date(status.arrivedAt)}</p>
-          <div className="premium-pass-cut mt-5 pt-4">
+          <div className="premium-pass-cut mt-3 pt-3">
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
               <button type="button" onClick={() => void copyCode()} className={action + " min-h-11"}>
                 {copyState === "copied" ? t.copied : t.copy}
@@ -147,18 +168,17 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
             <p role="status" className="mt-2 text-xs empty:mt-0">{saveMessage}</p>
           </div>
         </section>
-        <section aria-live="polite" className="premium-navy p-6 sm:p-8">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#FFCB05]">{t.now}</p>
-          <h2 className="mt-3 font-serif text-3xl">{status.reviewing?t.reviewing:labels[status.status]??status.status}</h2>
-          {status.queuePosition!==null?<div className="mt-5 grid grid-cols-2 gap-4">
-            <div><p className="text-xs text-white/80">{t.position}</p><p className="text-4xl font-bold text-[#FFCB05]">#{status.queuePosition}</p></div>
-            {(status.liveEtaMin??status.waitEstimateMin)!=null?<div><p className="text-xs text-white/80">{t.wait}</p><p className="text-4xl font-bold text-[#FFCB05]">~{status.liveEtaMin??status.waitEstimateMin} <span className="text-lg">{t.minutes}</span></p>{status.liveEtaMin!=null?<p className="mt-1 text-[11px] text-white/75">{language==="es"?"Estimación en vivo del plan de flujo de la clínica":"Live estimate from the clinic’s flow plan"}</p>:null}</div>:null}
+        <section aria-live="polite" className="rounded-xl bg-[#00274C] p-4 text-white sm:p-5">
+          <p className="text-xs font-semibold text-[#FFCB05]">{t.now}</p>
+          <h2 className="mt-1 font-serif text-2xl">{status.reviewing?t.reviewing:labels[status.status]??status.status}</h2>
+          {status.queuePosition!==null?<div className="mt-3 grid grid-cols-2 gap-3">
+            <div><p className="text-xs text-white/80">{t.position}</p><p className="text-2xl font-bold text-[#FFCB05]">#{status.queuePosition}</p></div>
+            {waitMinutes!=null?<div><p className="text-xs text-white/80">{t.wait}</p><p className="text-2xl font-bold text-[#FFCB05]">~{waitMinutes} <span className="text-sm">{t.minutes}</span></p>{status.liveEtaMin!=null?<p className="mt-1 text-xs text-white/75">{language==="es"?"Estimación en vivo del plan de flujo de la clínica":"Live estimate from the clinic’s flow plan"}</p>:null}</div>:null}
           </div>:null}
           {status.queuePosition!=null&&waitHistory.length>1?<div className="mt-5 border-t border-white/20 pt-3"><p className="text-xs font-semibold">{language==="es"?"Cambios en la espera":"Wait estimate changes"}</p><div className="mt-2 flex items-end gap-3">{waitHistory.map((item,i)=><div key={item.at+"-"+i} className="flex flex-1 flex-col items-center gap-1"><span className="text-xs">{item.minutes}m</span><div className="w-full max-w-12 rounded-t bg-[#FFCB05]" style={{height:Math.max(4,40*item.minutes/Math.max(1,...waitHistory.map(v=>v.minutes)))}}/></div>)}</div><p className="mt-2 text-xs text-white/75">{language==="es"?"Las estimaciones pueden cambiar según las necesidades clínicas.":"Estimates may change based on clinical needs."}</p></div>:null}
           {status.queuePosition === 1 ? <p className="mt-3 text-sm">{language === "es" ? "Estás al frente de la fila de esta clínica. El personal te avisará cuando sea tu turno." : "You’re first in this location’s queue. Staff will let you know when it’s your turn."}</p> : null}
-          {status.roomName&&(status.status==="called"||status.status==="in_progress")?<div className="mt-5 rounded-xl bg-[#FFCB05] p-4 text-[#00274C]"><p className="text-xs font-semibold">{status.status==="called"?t.go:t.room}</p><p className="text-3xl font-bold">{status.roomName}</p></div>:null}
-          {status.statusPageText?<div className="mt-4 border-t border-white/20 pt-3 text-sm leading-relaxed">{language==="es"?<p className="mb-1 text-xs text-white/75">{t.original}</p>:null}<p>{status.statusPageText}</p></div>:null}
-          {estimateCheckedAt && status.queuePosition !== null && status.waitEstimateMin !== null ? (
+          {statusMessage && !routineRoomMessage?<div className="mt-4 border-t border-white/20 pt-3 text-sm leading-relaxed">{language==="es"?<p className="mb-1 text-xs text-white/75">{t.original}</p>:null}<p>{statusMessage}</p></div>:null}
+          {estimateCheckedAt && status.queuePosition !== null && waitMinutes != null ? (
             <p className="mt-4 text-xs text-white/80" aria-live="off">
               {language === "es" ? "Última consulta de la estimación: " : "Estimate last checked: "}
               <time dateTime={estimateCheckedAt}>{date(estimateCheckedAt)}</time>
@@ -166,7 +186,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           ) : null}
         </section>
       </div>
-      <section className="premium-card mt-6 p-6 sm:p-8 print:hidden">
+      <section className="mt-4 rounded-xl border border-[#00274C]/15 bg-white p-4 print:hidden sm:p-5">
         <h2 className="font-serif text-2xl">{t.timeline}</h2>
         <ol className="mt-6">
           {status.timeline.map((item,i)=><li key={item.status} aria-current={item.state==="current"?"step":undefined} className="relative flex min-h-20 gap-4 pb-5 last:min-h-0 last:pb-0">
@@ -176,7 +196,7 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
           </li>)}
         </ol>
       </section>
-      {status.status==="completed"||status.avs?<section className="premium-card premium-document mt-6 p-6 sm:p-8 print:mt-0 print:border-0 print:p-0">
+      {status.status==="completed"||status.avs?<section id="after-visit-summary" className="premium-card premium-document mt-4 scroll-mt-4 p-4 print:mt-0 print:border-0 print:p-0 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl">{t.summary}</h2>{status.avs?<span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{t.approved}</span>:null}</div>
         {status.avs?<>
           <p className="mt-2 text-sm text-[#00274C]/70">{status.name} · {status.checkInCode}{status.summaryApprovedAt?" · "+date(status.summaryApprovedAt):""}</p>
