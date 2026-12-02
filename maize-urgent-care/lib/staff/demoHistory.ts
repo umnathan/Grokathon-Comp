@@ -82,6 +82,11 @@ export async function renameDemoPatients() {
 
 export async function loadDemoHistory() {
   const renamed = await renameDemoPatients();
+  // Older sample and drill patients were marked as triaged by Grok; they were not.
+  await prisma.patient.updateMany({
+    where: { OR: [{ id: { startsWith: "pat_hist_" } }, { id: { startsWith: "pat_rush_" } }], esiSource: "bot" },
+    data: { esiSource: "fallback" },
+  });
   let added = 0;
   const existingDoctors = new Set((await prisma.provider.findMany({ select: { id: true } })).map((row) => row.id));
   for (const [index, visit] of VISITS.entries()) {
@@ -103,12 +108,12 @@ export async function loadDemoHistory() {
 
     const events: { type: string; actor: Actor; occurredAt: Date; payload: Prisma.InputJsonValue }[] = [
       { type: "patient.checked_in", actor: "patient", occurredAt: arrived, payload: { check_in_code: `MAIZE-H${index + 101}`, body_area: visit.area, symptoms } },
-      { type: "triage.written", actor: visit.source === "fallback" ? "system" : "grok_comp_bot_1", occurredAt: at(arrived, 0.5), payload: { esi_level: original, esi_label: esiLabel(original as 1 | 2 | 3 | 4 | 5), is_diagnosis: false, red_flags: visit.flag ? [visit.flag] : [], escalate: Boolean(visit.flag) } },
-      { type: "patient.status_page_updated", actor: visit.source === "fallback" ? "system" : "grok_comp_bot_1", occurredAt: at(arrived, 0.6), payload: { status_page_text: `${label}. This is not a diagnosis.` } },
+      { type: "triage.written", actor: "system", occurredAt: at(arrived, 0.5), payload: { esi_level: original, esi_label: esiLabel(original as 1 | 2 | 3 | 4 | 5), is_diagnosis: false, red_flags: visit.flag ? [visit.flag] : [], escalate: Boolean(visit.flag) } },
+      { type: "patient.status_page_updated", actor: "system", occurredAt: at(arrived, 0.6), payload: { status_page_text: `${label}. This is not a diagnosis.` } },
     ];
     if (visit.source === "staff") events.push({ type: "esi.overridden", actor: "staff", occurredAt: at(arrived, 2), payload: { original, new: visit.esi } });
     if (visit.flag) {
-      events.push({ type: "patient.escalated", actor: "grok_comp_bot_1", occurredAt: at(arrived, 0.5), payload: { red_flags: [visit.flag], esi_level: visit.esi } });
+      events.push({ type: "patient.escalated", actor: "system", occurredAt: at(arrived, 0.5), payload: { red_flags: [visit.flag], esi_level: visit.esi } });
       events.push({ type: "redflag.acknowledged", actor: "staff", occurredAt: at(arrived, 1.4), payload: { flag: visit.flag, acknowledged_by: "Front desk (synthetic)" } });
     }
     if (visit.outcome === "walked_out") {
@@ -116,17 +121,17 @@ export async function loadDemoHistory() {
     } else {
       events.push({ type: "patient.called", actor: "staff", occurredAt: called, payload: { room_name: roomName } });
       if (visit.outcome === "no_show") {
-        events.push({ type: "patient.no_show", actor: "grok_comp_bot_2", occurredAt: at(called, 10), payload: { left_reason: "no_show" } });
+        events.push({ type: "patient.no_show", actor: "system", occurredAt: at(called, 10), payload: { left_reason: "no_show" } });
         events.push({ type: "patient.left", actor: "staff", occurredAt: at(called, 11), payload: { left_reason: "no_show" } });
       } else {
         events.push(
           { type: "visit.started", actor: "staff", occurredAt: started, payload: { room_name: roomName } },
           { type: "visit.completed", actor: "staff", occurredAt: completed, payload: {} },
-          { type: "avs.drafted", actor: "grok_comp_bot_2", occurredAt: at(completed, 0.5), payload: { avs_draft: "Synthetic after-visit summary." } },
-          { type: "room.cleaning", actor: "grok_comp_bot_2", occurredAt: at(completed, 0.6), payload: { patient_id: id } },
-          { type: "room.available", actor: "grok_comp_bot_2", occurredAt: at(completed, 8), payload: { from_status: "cleaning" } },
-          { type: "followup.suggested", actor: "grok_comp_bot_2", occurredAt: at(completed, 0.7), payload: {} },
-          { type: "task.created", actor: "grok_comp_bot_2", occurredAt: at(completed, 0.7), payload: { task_type: "publish_avs", requires_approval: true } },
+          { type: "avs.drafted", actor: "system", occurredAt: at(completed, 0.5), payload: { avs_draft: "Synthetic after-visit summary." } },
+          { type: "room.cleaning", actor: "system", occurredAt: at(completed, 0.6), payload: { patient_id: id } },
+          { type: "room.available", actor: "system", occurredAt: at(completed, 8), payload: { from_status: "cleaning" } },
+          { type: "followup.suggested", actor: "system", occurredAt: at(completed, 0.7), payload: {} },
+          { type: "task.created", actor: "system", occurredAt: at(completed, 0.7), payload: { task_type: "publish_avs", requires_approval: true } },
           { type: visit.avsRejected ? "task.rejected" : "task.approved", actor: "staff", occurredAt: at(completed, 4), payload: { task_type: "publish_avs" } },
         );
         if (!visit.avsRejected) events.push({ type: "avs.approved", actor: "staff", occurredAt: at(completed, 4), payload: {} });
@@ -153,7 +158,8 @@ export async function loadDemoHistory() {
           providerId,
           esiLevel: visit.esi,
           esiLevelOriginal: original,
-          esiSource: visit.source,
+          // Sample data is never attributed to Grok: "bot" rows become fallback.
+          esiSource: visit.source === "bot" ? "fallback" : visit.source,
           esiLabel: label,
           redFlags: visit.flag ? [visit.flag] : [],
           escalate: Boolean(visit.flag),
@@ -180,7 +186,7 @@ export async function loadDemoHistory() {
             rationale: "Grok drafted a plain-language summary from the visit notes.",
             recommendedAction: "Review and publish the summary to the patient's visit page.",
             expectedBenefit: "Patient leaves with clear written instructions.",
-            payload: {}, createdBy: "grok_comp_bot_2", decidedBy: "Front desk (synthetic)",
+            payload: {}, createdBy: "system", decidedBy: "Front desk (synthetic)",
             decisionNote: visit.avsRejected ? "Needs the medication list added." : null,
             decidedAt: at(completed, 4), createdAt: at(completed, 0.7),
           },

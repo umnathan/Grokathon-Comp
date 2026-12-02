@@ -37,7 +37,7 @@ export async function runRushHour() {
         status: "waiting",
         esiLevel: row.esi,
         esiLevelOriginal: row.esi,
-        esiSource: "bot",
+        esiSource: "fallback",
         esiLabel: label,
         careFocus: row.focus,
         redFlags: [],
@@ -50,7 +50,7 @@ export async function runRushHour() {
         events: {
           create: [
             { type: "patient.checked_in", actor: "patient", occurredAt: arrivedAt, idempotencyKey: `rush:${id}:in`, payload: { body_area: row.area } },
-            { type: "triage.written", actor: "grok_comp_bot_1", occurredAt: new Date(arrivedAt.getTime() + 30000), idempotencyKey: `rush:${id}:triage`, payload: { esi_level: row.esi, red_flags: [] } },
+            { type: "triage.written", actor: "system", occurredAt: new Date(arrivedAt.getTime() + 30000), idempotencyKey: `rush:${id}:triage`, payload: { esi_level: row.esi, red_flags: [] } },
           ],
         },
       },
