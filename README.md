@@ -1,6 +1,6 @@
 # Grokathon-Comp
 
-An automated service problem
+We built Maize Urgent Care, an automated check in system that helps hospitals out.
 
 ## Project context
 
