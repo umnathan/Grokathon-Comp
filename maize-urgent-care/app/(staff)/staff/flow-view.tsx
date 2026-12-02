@@ -7,6 +7,7 @@ import type { FlowPlan } from "@/lib/flow";
 
 import { useStaffLocation } from "./staff-location";
 import { EsiBadge } from "./ui";
+import { ReasoningPanel } from "./reasoning-panel";
 
 export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: boolean; refreshKey?: number }) {
   const { location } = useStaffLocation();
@@ -56,6 +57,8 @@ export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: bool
           </ul>
         </div>
       ) : null}
+
+      <ReasoningPanel plan={plan} locationId={location?.id ?? null} />
 
       <div className="mt-5 space-y-6">
         {plan?.clinics.map((clinic) => {

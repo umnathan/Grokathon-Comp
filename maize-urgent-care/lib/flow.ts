@@ -72,6 +72,14 @@ export type PlannedCall = {
   blockedByFlag: boolean;
 };
 
+/** One step of the optimizer's real work on a re-plan, shown to staff so they can check it. */
+export type TraceStep = {
+  ms: number;
+  kind: "read" | "rule" | "search" | "improve" | "compare" | "decide" | "check";
+  text: string;
+  data?: Record<string, unknown>;
+};
+
 export type ClinicFlow = {
   locationId: LocationId;
   name: string;
@@ -83,6 +91,7 @@ export type ClinicFlow = {
   next: (PlannedCall & { callableNow: boolean; holdReason: string | null; reasons: string[]; runnerUp: { name: string; score: number; why: string } | null }) | null;
   predicted: { avgWaitMin: number | null; firstComeAvgWaitMin: number | null; savedMin: number | null; weightedSavedPct: number | null };
   search: SearchStats;
+  trace: TraceStep[];
   newArrivalWaitMin: number | null;
   summary: string;
   signature: string;
@@ -199,7 +208,11 @@ function lockedPriority(waiting: WaitingPatient[]) {
  * More: several starting orders, each improved by moving one patient at a time
  * until no move helps.
  */
-function optimize(waiting: WaitingPatient[], doctors: Doctor[], rooms: Room[], visitMinutes: (esi: number) => number) {
+const first = (name: string) => name.split(" ")[0];
+const orderText = (seq: WaitingPatient[]) =>
+  seq.slice(0, 4).map((p) => first(p.name)).join(" → ") + (seq.length > 4 ? ` → +${seq.length - 4} more` : "");
+
+function optimize(waiting: WaitingPatient[], doctors: Doctor[], rooms: Room[], visitMinutes: (esi: number) => number, trace?: (kind: TraceStep["kind"], text: string, data?: Record<string, unknown>) => void) {
   const started = Date.now();
   const byId = new Map(waiting.map((p) => [p.id, p]));
   const locked = lockedPriority(waiting);
@@ -210,26 +223,51 @@ function optimize(waiting: WaitingPatient[], doctors: Doctor[], rooms: Room[], v
     return objective(schedule([...locked, ...seq], doctors, rooms, visitMinutes), byId);
   };
 
-  let best = flexible;
+  if (trace) {
+    if (!locked.length) trace("rule", "Safety rules: no red flags or ESI 1–2 patients waiting, so nobody is locked in place.");
+    for (const p of locked) {
+      trace("rule", p.openFlags.length
+        ? `Locked ${p.name} first: unacknowledged red flag (${p.openFlags.join(", ")}). Nobody behind them can be called until staff acknowledge it.`
+        : `Locked ${p.name} near the front: ESI ${p.esi} is always called before ESI 3–5.`, { patient: p.name, esi: p.esi, redFlags: p.openFlags });
+    }
+  }
+
+  // Start from arrival order (longest wait first), the same order first-come uses.
+  let best = [...flexible].sort((a, b) => b.waitedMin - a.waitedMin);
   let bestCost = cost(best);
   let method: SearchStats["method"] = flexible.length <= 1 ? "trivial" : "exhaustive";
+  if (trace && flexible.length) trace("search", `Arrival order (${orderText(best)}) costs ${Math.round(bestCost)} weighted min. That's the baseline to beat.`, { order: best.map((p) => p.name), cost: Math.round(bestCost) });
 
   if (flexible.length > 1 && flexible.length <= POLICY.exhaustiveLimit) {
+    const total = Array.from({ length: flexible.length }, (_, i) => i + 1).reduce((a, b) => a * b, 1);
+    trace?.("search", `${flexible.length} patients can be reordered, so I'm trying all ${total.toLocaleString()} possible call orders.`);
+    let shown = 0;
     for (const seq of permutations(flexible)) {
       const c = cost(seq);
-      if (c < bestCost) { bestCost = c; best = seq; }
+      if (c < bestCost - 1e-9) {
+        if (trace && shown < 5) { trace("improve", `Better order found: ${orderText(seq)} costs ${Math.round(c)} (was ${Math.round(bestCost)}).`, { order: seq.map((p) => p.name), cost: Math.round(c) }); shown += 1; }
+        bestCost = c; best = seq;
+      }
     }
+    trace?.("search", `Best of all ${total.toLocaleString()} orders: ${orderText(best)} at ${Math.round(bestCost)} weighted min.`, { order: best.map((p) => p.name), cost: Math.round(bestCost) });
   } else if (flexible.length > POLICY.exhaustiveLimit) {
     method = "local_search";
+    const orders = Array.from({ length: flexible.length }, (_, i) => i + 1).reduce((a, b) => a * b, 1);
+    trace?.("search", `${flexible.length} patients is too many to try every order (${(orders / 1e6).toFixed(1)} million), so I'm starting from 4 sensible orders and improving each one move at a time.`);
     const seeds = [
       [...flexible].sort((a, b) => scorePatient(b).total - scorePatient(a).total),
       [...flexible].sort((a, b) => b.waitedMin - a.waitedMin),
       [...flexible].sort((a, b) => visitMinutes(a.esi) - visitMinutes(b.esi) || b.waitedMin - a.waitedMin),
       [...flexible].sort((a, b) => a.esi - b.esi || b.waitedMin - a.waitedMin),
     ];
-    for (const seed of seeds) {
+    const seedNames = ["highest priority score first", "longest wait first", "quickest visit first", "most urgent ESI first"];
+    let winner = -1;
+    for (const [seedIndex, seed] of seeds.entries()) {
+      let shownMoves = 0;
+      let moves = 0;
       let current = seed;
       let currentCost = cost(current);
+      trace?.("search", `Start ${seedIndex + 1}, "${seedNames[seedIndex]}": ${orderText(seed)} costs ${Math.round(currentCost)}.`, { order: seed.map((p) => p.name), cost: Math.round(currentCost) });
       for (let pass = 0; pass < 40; pass += 1) {
         let improved = false;
         for (let i = 0; i < current.length; i += 1) {
@@ -239,13 +277,19 @@ function optimize(waiting: WaitingPatient[], doctors: Doctor[], rooms: Room[], v
             const [moved] = next.splice(i, 1);
             next.splice(j, 0, moved);
             const c = cost(next);
-            if (c < currentCost - 1e-9) { current = next; currentCost = c; improved = true; }
+            if (c < currentCost - 1e-9) {
+              moves += 1;
+              if (trace && shownMoves < 3) { trace("improve", `Moving ${first(moved.name)} ${j < i ? "earlier" : "later"} lowers the cost ${Math.round(currentCost)} → ${Math.round(c)}.`, { moved: moved.name, from: i + 1, to: j + 1, cost: Math.round(c) }); shownMoves += 1; }
+              current = next; currentCost = c; improved = true;
+            }
           }
         }
         if (!improved) break;
       }
-      if (currentCost < bestCost) { best = current; bestCost = currentCost; }
+      trace?.("improve", `Start ${seedIndex + 1} settled at ${Math.round(currentCost)} after ${moves} move${moves === 1 ? "" : "s"}${currentCost < bestCost ? ", the best so far" : ""}.`, { start: seedNames[seedIndex], finalCost: Math.round(currentCost), moves });
+      if (currentCost < bestCost) { best = current; bestCost = currentCost; winner = seedIndex; }
     }
+    if (trace) trace("search", winner >= 0 ? `Winner: start ${winner + 1} ("${seedNames[winner]}") after improvement, ${orderText(best)}.` : "No starting order beat arrival order.");
   }
 
   const calls = schedule([...locked, ...best], doctors, rooms, visitMinutes);
@@ -404,11 +448,29 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
       return { id: r.id, name: r.name, freeAt };
     });
 
+    const traceStart = performance.now();
+    const trace: TraceStep[] = [];
+    const log = (kind: TraceStep["kind"], text: string, data?: Record<string, unknown>) =>
+      trace.push({ ms: Math.round((performance.now() - traceStart) * 10) / 10, kind, text, ...(data ? { data } : {}) });
+    const freeText = (minutes: number) => (minutes <= 0 ? "free now" : `free in ~${Math.round(minutes)} min`);
+    log("read", `Read ${location.name.en}: ${waiting.length} waiting, ${doctors.length} doctor${doctors.length === 1 ? "" : "s"} on duty, ${clinicRooms.length} room${clinicRooms.length === 1 ? "" : "s"} in service.`, {
+      waiting: waiting.map((p) => ({ name: p.name, esi: p.esi, waitedMin: p.waitedMin, quotedMin: p.estimateMin, focus: p.focus, redFlags: p.openFlags })),
+    });
+    if (doctors.length) log("read", `Doctors: ${doctors.map((d) => `${d.name} (${d.focuses.join(" + ")}, ${freeText(d.freeAt)})`).join("; ")}.`, { doctors: doctors.map((d) => ({ name: d.name, focuses: d.focuses, freeInMin: Math.round(d.freeAt) })) });
+    if (clinicRooms.length) log("read", `Rooms: ${clinicRooms.map((r) => `${r.name} ${freeText(r.freeAt)}`).join("; ")}.`, { rooms: clinicRooms.map((r) => ({ name: r.name, freeInMin: Math.round(r.freeAt) })) });
+    if (waiting.length) log("read", `Typical visit length from the last 7 days: ${[...new Set(waiting.map((p) => p.esi))].sort().map((e) => `ESI ${e} ${visitMinutes(e)} min`).join(", ")}.`);
+
     const unmatched = new Set(waiting.filter((patient) => !doctors.some((doctor) => matchesFocus(doctor, patient))).map((patient) => patient.id));
     const priority = lockedPriority(waiting);
     const blockingIndex = priority.findIndex((patient) => unmatched.has(patient.id));
     const eligible = blockingIndex < 0 ? waiting.filter((patient) => !unmatched.has(patient.id)) : priority.slice(0, blockingIndex);
-    const result = optimize(eligible, doctors, clinicRooms, visitMinutes);
+    if (unmatched.size) {
+      const names = waiting.filter((p) => unmatched.has(p.id)).map((p) => `${p.name} (${p.focus})`).join(", ");
+      log("rule", blockingIndex >= 0
+        ? `No doctor on duty covers ${names}. One of them is ahead in safety order, so I only plan the ${eligible.length} patient${eligible.length === 1 ? "" : "s"} ahead of them.`
+        : `No doctor on duty covers ${names}, so they wait for a matching doctor and are left out of this plan.`, { unmatched: [...unmatched] });
+    }
+    const result = optimize(eligible, doctors, clinicRooms, visitMinutes, eligible.length ? log : undefined);
     const firstComeCalls = schedule(firstComeOrder(eligible), doctors, clinicRooms, visitMinutes);
     const arrival = { id: "phantom", name: "New arrival", esi: 4, waitedMin: 0, estimateMin: 30, focus: "general", openFlags: [] };
     const phantomCalls = blockingIndex < 0 && doctors.some((doctor) => matchesFocus(doctor, arrival))
@@ -429,6 +491,18 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
       : null;
 
     const savedMin = avg != null && firstComeAvg != null ? firstComeAvg - avg : null;
+    if (waiting.length && doctors.length && clinicRooms.length) {
+      log("compare", `Searched ${result.stats.plansEvaluated.toLocaleString()} plans in ${result.stats.ms} ms. Best plan costs ${Math.round(result.cost)} weighted min vs ${Math.round(firstComeCost)} for first-come (average wait ${avg} vs ${firstComeAvg} min).`, { plansEvaluated: result.stats.plansEvaluated, bestCost: Math.round(result.cost), firstComeCost: Math.round(firstComeCost), avgWaitMin: avg, firstComeAvgWaitMin: firstComeAvg });
+    }
+    if (next) {
+      log("decide", `Decision: call ${next.name} to ${next.roomName} with ${next.doctorName}${next.etaMin ? ` in ~${next.etaMin} min` : " now"}.`, { patient: next.name, room: next.roomName, doctor: next.doctorName, etaMin: next.etaMin });
+      for (const reason of next.reasons.filter((r) => !r.startsWith("Compared all") && !r.startsWith("Searched"))) log("decide", reason);
+      if (next.runnerUp) log("decide", `Runner-up ${next.runnerUp.name}: ${next.runnerUp.why}.`);
+      const skippedUrgent = waiting.some((p) => p.id !== next.patientId && p.esi <= 2 && p.esi < next.esi);
+      log("check", `Safety check: ${skippedUrgent ? "FAILED, an ESI 1–2 patient would be skipped" : "no ESI 1–2 patient skipped"}; ${next.blockedByFlag ? "waiting on a red-flag acknowledgement" : "no unacknowledged red flag ahead"}; the server re-checks both when staff click Call.`);
+    } else if (!waiting.length) {
+      log("decide", "Nobody is waiting, so there's nothing to plan. A walk-in would be seen right away.");
+    }
     const weightedSavedPct = firstComeCost > 0 && waiting.length ? Math.round(((firstComeCost - result.cost) / firstComeCost) * 100) : null;
     const summary = !waiting.length
       ? `No one is waiting at ${location.name.en}.`
@@ -452,6 +526,7 @@ export async function computeFlowPlan(onlyLocation?: LocationId): Promise<FlowPl
       next,
       predicted: { avgWaitMin: avg, firstComeAvgWaitMin: firstComeAvg, savedMin, weightedSavedPct },
       search: result.stats,
+      trace,
       newArrivalWaitMin: phantomCalls.find((c) => c.patientId === "phantom")?.etaMin ?? null,
       summary,
       signature: next ? `${next.patientId}:${next.roomId}:${next.doctorId}` : waiting.length ? "waiting-for-capacity" : "idle",
