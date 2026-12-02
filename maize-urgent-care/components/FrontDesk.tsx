@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { MAIZE_LOCATIONS, type LocationWait } from "@/lib/locations";
@@ -67,14 +66,16 @@ export function FrontDesk() {
         <LanguageSwitch language={language} onChange={chooseLanguage} />
       </div>
       <div className="maize-home-grid">
-        <section className="maize-home-intro" aria-labelledby="maize-home-title">
-          <h1 id="maize-home-title" className="maize-home-title max-w-lg font-serif">
-            {es ? "Atención urgente, más cerca de casa." : "Urgent care, closer to home."}
-          </h1>
-          <p className="maize-home-muted mt-3 max-w-sm text-sm leading-relaxed sm:text-base">
-            {es ? "Compara las esperas, regístrate desde tu teléfono y sigue tu visita en tiempo real." : "Compare clinic waits, check in from your phone, and follow your visit in real time."}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4">
+        <section className="maize-home-intro flex flex-col gap-2 md:flex-row md:items-end md:justify-between md:gap-5" aria-labelledby="maize-home-title">
+          <div>
+            <h1 id="maize-home-title" className="maize-home-title font-serif">
+              {es ? "Atención urgente, más cerca de casa." : "Urgent care, closer to home."}
+            </h1>
+            <p className="maize-home-muted mt-2 max-w-2xl text-sm leading-relaxed sm:text-base">
+              {es ? "Compara las esperas, regístrate desde tu teléfono y sigue tu visita en tiempo real." : "Compare clinic waits, check in from your phone, and follow your visit in real time."}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-x-4 md:flex-col md:items-end">
             <Link className="maize-home-track inline-flex min-h-10 items-center gap-2 text-sm font-semibold" href={savedVisit ? `/patients/${encodeURIComponent(savedVisit)}` : "#maize-demo-visits"}
               onClick={() => { if (!savedVisit && demoVisits.current) demoVisits.current.open = true; }}>
               {savedVisit ? (es ? "Continuar tu visita" : "Resume your visit") : (es ? "Ver visitas de demostración" : "Find a demo visit")}
@@ -90,9 +91,6 @@ export function FrontDesk() {
             ) : null}
           </div>
         </section>
-        <div className="maize-home-photo">
-          <Image src="/maize-clinic-lobby.webp" alt="" fill sizes="(min-width: 1152px) 530px, (min-width: 768px) 48vw, calc(100vw - 40px)" className="object-cover object-center" />
-        </div>
         <section className="maize-home-clinics" aria-labelledby="maize-locations">
           <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
             <h2 id="maize-locations" className="font-serif text-2xl leading-tight sm:text-[1.75rem]">{es ? "Elige una clínica" : "Choose a clinic"}</h2>

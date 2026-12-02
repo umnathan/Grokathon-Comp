@@ -91,34 +91,21 @@ body {
 
 .maize-home-grid {
   display: grid;
-  grid-template-areas: "intro" "clinics" "photo";
   gap: 1rem;
 }
 .maize-home-intro {
-  grid-area: intro;
-  align-self: center;
-  padding: .625rem 0 .25rem 1rem;
+  padding: .5rem 0 .375rem 1rem;
   border-inline-start: 4px solid var(--maize);
 }
 .maize-home-title {
-  font-size: clamp(2rem, 4.2vw, 3.25rem);
+  font-size: clamp(2rem, 4.2vw, 3rem);
   font-weight: 600;
   line-height: 1.05;
   text-wrap: balance;
 }
 .maize-home-muted { color: var(--premium-muted); }
 .maize-home-track { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-.maize-home-photo {
-  grid-area: photo;
-  position: relative;
-  min-height: 10rem;
-  overflow: hidden;
-  border-radius: 1.25rem 1.25rem 1.25rem .35rem;
-  background: var(--blue);
-  border-bottom: 4px solid var(--maize);
-}
 .maize-home-clinics {
-  grid-area: clinics;
   padding: 1rem;
   border: 1px solid var(--premium-border);
   border-radius: 1.25rem;
@@ -168,12 +155,6 @@ body {
   }
 }
 @media (min-width: 768px) {
-  .maize-home-grid {
-    grid-template-areas: "intro photo" "clinics clinics";
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 1.25rem 2rem;
-  }
   .maize-home-intro { padding-inline-start: 1.5rem; }
-  .maize-home-photo { min-height: clamp(12rem, 22vw, 16rem); }
   .maize-home-clinics { padding: 1.15rem 1.25rem; }
 }
