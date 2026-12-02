@@ -170,6 +170,11 @@ export function ReasoningPanel({ plan, locationId }: { plan: FlowPlan | null; lo
                         <span aria-hidden="true" className="mr-1">{icon}</span>
                         {event.patientId ? <Link href={`/staff/patients/${event.patientId}`} className="hover:underline">{text}</Link> : text}
                       </p>
+                      {event.payload && typeof event.payload === "object" && typeof (event.payload as Record<string, unknown>).reasoning === "string" ? (
+                        <p className="mt-1.5 rounded-lg border-l-2 border-[#ffcb05] bg-[#ffcb05]/10 px-2 py-1 text-xs leading-relaxed">
+                          <span className="font-semibold">Reasoning: </span>{String((event.payload as Record<string, unknown>).reasoning)}
+                        </p>
+                      ) : null}
                       <details className="mt-1">
                         <summary className="cursor-pointer text-[11px] text-[#00274c]/55 hover:text-[#00274c]">What was sent · <code>{event.type}</code></summary>
                         <pre className="mt-1 max-h-48 overflow-auto rounded bg-slate-50 p-2 text-[11px] text-[#00274c]/80">{JSON.stringify(event.payload ?? {}, null, 2)}</pre>

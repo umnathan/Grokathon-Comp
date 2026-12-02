@@ -12,7 +12,7 @@ import { MessagesPanel } from "./messages-panel";
 import { PatientPinPanel } from "./pin-panel";
 import { IntakeCard } from "./intake-card";
 import { asRecord, formatWhen, statusLabel } from "./format";
-import { EsiBadge, PainPill, painScore } from "./ui";
+import { actorLabel, EsiBadge, PainPill, painScore } from "./ui";
 
 type VisitJson = {
   id: string;
@@ -184,6 +184,7 @@ export function VisitDetail({ patientId }: { patientId: string }) {
           🚩 Unacknowledged red flag: {patient.unacknowledgedRedFlags.join(", ")}. Acknowledge it on the board before this patient or anyone behind them can be called.
         </p>
       ) : null}
+      <ReasoningNotes events={detail.events} />
       <IntakeCard payload={intakeData} submittedAt={intake?.occurredAt ?? null} bodyArea={patient.bodyArea} bodyView={patient.bodyView} symptoms={patient.symptoms} />
       <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <PatientPinPanel bodyArea={patient.bodyArea} bodyView={patient.bodyView} pin={patient.bodyPin} />
@@ -642,4 +643,36 @@ function show(value: unknown): string {
     return String(value);
   }
   return "recorded";
+}
+
+/** Grok's own explanation of its triage and discharge decisions, or the fallback's rule, for staff to check. */
+function ReasoningNotes({ events }: { events: StaffEventJson[] }) {
+  const notes = (["triage.written", "avs.drafted"] as const).flatMap((type) => {
+    const event = [...events].reverse().find((e) => e.type === type);
+    const payload = event ? asRecord(event.payload) : {};
+    const text = typeof payload.reasoning === "string" ? payload.reasoning : null;
+    return event && text ? [{ type, text, actor: event.actor, at: event.occurredAt }] : [];
+  });
+  if (!notes.length) return null;
+  return (
+    <section className="mt-5 rounded-2xl border border-[#ffcb05] bg-[#ffcb05]/10 p-5" aria-labelledby="grok-reasoning">
+      <h2 id="grok-reasoning" className="font-semibold">🧠 Grok&apos;s reasoning</h2>
+      <ul className="mt-3 space-y-3">
+        {notes.map((note) => {
+          const who = actorLabel(note.actor);
+          return (
+            <li key={note.type} className="rounded-xl bg-white p-3 text-sm">
+              <p className="flex flex-wrap items-center gap-2 text-xs text-[#00274c]/65">
+                <span className="font-semibold text-[#00274c]">{note.type === "triage.written" ? "Triage" : "Discharge summary"}</span>
+                <span className={`rounded-full px-2 py-0.5 font-semibold ${who.tone}`}>{who.text}</span>
+                {formatWhen(note.at)} ET
+              </p>
+              <p className="mt-1 leading-relaxed">{note.text}</p>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 text-xs text-[#00274c]/60">Disagree? Change the ESI on the board or edit the summary before approving.</p>
+    </section>
+  );
 }

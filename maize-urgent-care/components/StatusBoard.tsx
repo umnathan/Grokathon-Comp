@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PatientActions } from "./PatientActions";
 import { PatientMessages, type PatientThreadMessage } from "./PatientMessages";
 import { findMaizeLocation } from "@/lib/locations";
@@ -74,6 +74,43 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
   },[patientId,refresh]);
   useEffect(()=>{if(status?.waitEstimateMin!=null&&status.queuePosition!=null){const minutes=status.waitEstimateMin;setWaitHistory(old=>old.at(-1)?.minutes===minutes?old:[...old.slice(-5),{minutes,at:Date.now()}]);}},[status?.waitEstimateMin,status?.queuePosition]);
   useEffect(()=>{setRoomNotice(true);},[status?.roomName,status?.status]);
+
+  // "It's your turn" alert: vibrate, chime, notify, and flash the tab when the patient is called.
+  const [alertsOn,setAlertsOn]=useState(false);
+  const audioRef=useRef<AudioContext|null>(null);
+  const prevStatus=useRef<string|null>(null);
+  useEffect(()=>{try{setAlertsOn(localStorage.getItem("maize-turn-alerts")==="1");}catch{}},[]);
+  async function enableAlerts(){
+    try{
+      const Ctx=window.AudioContext??(window as unknown as {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
+      if(Ctx&&!audioRef.current)audioRef.current=new Ctx();
+      void audioRef.current?.resume();
+      if("Notification" in window&&Notification.permission==="default")await Notification.requestPermission();
+      navigator.vibrate?.(120);
+      setAlertsOn(true);
+      try{localStorage.setItem("maize-turn-alerts","1");}catch{}
+    }catch{setAlertsOn(true);}
+  }
+  useEffect(()=>{
+    const now=status?.status??null;
+    const before=prevStatus.current;
+    prevStatus.current=now;
+    if(!now||before===null||before===now||now!=="called")return;
+    const room=status?.roomName;
+    const es=language==="es";
+    const title=es?"¡Es tu turno!":"It’s your turn!";
+    const body=room?(es?`Por favor, dirígete a ${room}.`:`Please go to ${room}.`):(es?"El personal te está llamando.":"Staff are calling you now.");
+    try{navigator.vibrate?.([300,150,300,150,600]);}catch{}
+    try{
+      const ctx=audioRef.current;
+      if(ctx){[660,880,990].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=f;g.gain.setValueAtTime(0.0001,ctx.currentTime+i*0.22);g.gain.exponentialRampToValueAtTime(0.3,ctx.currentTime+i*0.22+0.03);g.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+i*0.22+0.3);o.connect(g).connect(ctx.destination);o.start(ctx.currentTime+i*0.22);o.stop(ctx.currentTime+i*0.22+0.35);});}
+    }catch{}
+    try{if("Notification" in window&&Notification.permission==="granted")new Notification(title,{body,icon:"/icon.svg",tag:"maize-turn"});}catch{}
+    const base=document.title;let on=false;
+    const flash=window.setInterval(()=>{on=!on;document.title=on?`🔔 ${title}`:base;},900);
+    const stop=window.setTimeout(()=>{window.clearInterval(flash);document.title=base;},20000);
+    return()=>{window.clearInterval(flash);window.clearTimeout(stop);document.title=base;};
+  },[status?.status,status?.roomName,language]);
   function chooseLanguage(value:"en"|"es"){
     setLanguage(value);try{localStorage.setItem("maize-language",value);}catch{}
   }
@@ -155,6 +192,17 @@ export function StatusBoard({patientId,initial}:{patientId:string;initial:Status
             {(status.liveEtaMin??status.waitEstimateMin)!=null?<div><p className="text-xs text-white/80">{t.wait}</p><p className="text-4xl font-bold text-[#FFCB05]">~{status.liveEtaMin??status.waitEstimateMin} <span className="text-lg">{t.minutes}</span></p>{status.liveEtaMin!=null?<p className="mt-1 text-[11px] text-white/75">{language==="es"?"Estimación en vivo del plan de flujo de la clínica":"Live estimate from the clinic’s flow plan"}</p>:null}</div>:null}
           </div>:null}
           {status.queuePosition!=null&&waitHistory.length>1?<div className="mt-5 border-t border-white/20 pt-3"><p className="text-xs font-semibold">{language==="es"?"Cambios en la espera":"Wait estimate changes"}</p><div className="mt-2 flex items-end gap-3">{waitHistory.map((item,i)=><div key={item.at+"-"+i} className="flex flex-1 flex-col items-center gap-1"><span className="text-xs">{item.minutes}m</span><div className="w-full max-w-12 rounded-t bg-[#FFCB05]" style={{height:Math.max(4,40*item.minutes/Math.max(1,...waitHistory.map(v=>v.minutes)))}}/></div>)}</div><p className="mt-2 text-xs text-white/75">{language==="es"?"Las estimaciones pueden cambiar según las necesidades clínicas.":"Estimates may change based on clinical needs."}</p></div>:null}
+          {["checked_in","triaging","waiting","escalated"].includes(status.status) ? (
+            <div className="mt-4 rounded-xl bg-white/10 p-3">
+              {alertsOn ? (
+                <p className="text-sm">🔔 {language==="es"?"Te avisaremos en este teléfono cuando sea tu turno. Mantén esta página abierta.":"We’ll alert this phone when it’s your turn. Keep this page open."}</p>
+              ) : (
+                <button type="button" onClick={()=>void enableAlerts()} className="cursor-pointer rounded-full bg-[#FFCB05] px-4 py-2 text-sm font-semibold text-[#00274C] transition active:scale-95">
+                  🔔 {language==="es"?"Avísame cuando sea mi turno":"Notify me when it’s my turn"}
+                </button>
+              )}
+            </div>
+          ) : null}
           {status.queuePosition === 1 ? <p className="mt-3 text-sm">{language === "es" ? "Estás al frente de la fila de esta clínica. El personal te avisará cuando sea tu turno." : "You’re first in this location’s queue. Staff will let you know when it’s your turn."}</p> : null}
           {status.roomName&&(status.status==="called"||status.status==="in_progress")?<div className="mt-5 rounded-xl bg-[#FFCB05] p-4 text-[#00274C]"><p className="text-xs font-semibold">{status.status==="called"?t.go:t.room}</p><p className="text-3xl font-bold">{status.roomName}</p></div>:null}
           {status.statusPageText?<div className="mt-4 border-t border-white/20 pt-3 text-sm leading-relaxed">{language==="es"?<p className="mb-1 text-xs text-white/75">{t.original}</p>:null}<p>{status.statusPageText}</p></div>:null}
