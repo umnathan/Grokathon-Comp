@@ -270,7 +270,10 @@ async function applyDischarge(input: {
       actor: input.actor,
       patientId: input.patientId,
       idempotencyKey: input.idempotencyKey,
-      payload: { avs_draft: avsDraft },
+      payload: {
+        avs_draft: avsDraft,
+        ...(typeof input.body.reasoning === "string" && input.body.reasoning.trim() ? { reasoning: input.body.reasoning.trim().slice(0, 1200) } : {}),
+      },
     });
     await recordEvent(tx, {
       type: "followup.suggested",
@@ -410,6 +413,7 @@ function fallbackBody(patient: {
   return {
     avs_draft: `You were seen for ${lowered}. Rest today. Come back or call 911 if symptoms get worse. This is not a diagnosis.`,
     discharge_instructions: "Rest today. Return if symptoms worsen.",
+    reasoning: "Local rules (Grok not used): a template summary built from the reason for visit, with standard return-if-worse advice and a next-morning follow-up suggestion. Staff should review and edit before publishing.",
     status_page_text: `Your visit is finished. A summary will appear here after the clinic reviews it. ${DISCLAIMER}`,
     room_id: patient.roomId,
     room_status_after: "available",

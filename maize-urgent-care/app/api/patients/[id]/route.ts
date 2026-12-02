@@ -135,6 +135,8 @@ async function applyTriageCallback(
     typeof body.triage_reason === "string" && body.triage_reason.trim()
       ? body.triage_reason.trim()
       : `Queue as ESI ${esiLevel}. This is not a diagnosis.`;
+  // Optional: Grok's own short explanation of how it decided, shown to staff.
+  const reasoning = typeof body.reasoning === "string" && body.reasoning.trim() ? body.reasoning.trim().slice(0, 1200) : null;
   const recommendedRole =
     body.recommended_role === "app" || body.recommended_role === "physician"
       ? body.recommended_role
@@ -183,6 +185,7 @@ async function applyTriageCallback(
     escalate: status === "escalated",
     from_status: "triaging",
     to_status: status,
+    ...(reasoning ? { reasoning } : {}),
   } satisfies Prisma.InputJsonObject;
 
   await appendEvent({

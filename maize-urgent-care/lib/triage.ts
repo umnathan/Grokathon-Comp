@@ -91,6 +91,9 @@ export async function runTriageFallback(
       escalate,
       from_status: "triaging",
       to_status: status,
+      reasoning: escalate
+        ? `Local rules (Grok not used): the check-in matched the red-flag phrase "${redFlags[0]}", so the patient is escalated at ESI 2 for prompt review.`
+        : "Local rules (Grok not used): no red-flag phrase matched the check-in, so the patient is queued at the default ESI 3.",
     } satisfies Prisma.InputJsonObject;
 
     await appendEvent({
