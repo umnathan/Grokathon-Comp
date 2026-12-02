@@ -93,14 +93,16 @@ function waitQuestionLanguage(body: string): "en" | "es" | null {
     .replace(/’/g, "'").replace(/^¿/, "").replace(/[?.!]+$/, "").trim()
     .replace(/(?:,? please|,? por favor)$/, "");
   if (
-    /^(?:what(?:'s| is) (?:my |the |my current |the current )?)?(?:wait time|estimated wait)$/.test(question) ||
-    /^how (?:much longer|long)(?: is the wait| will i (?:wait|be waiting)| do i have to wait)?$/.test(question) ||
-    /^(?:how (?:much longer|long) (?:until|before) i(?:'m| am)|when (?:will|can) i be) (?:seen|called)$/.test(question)
+    /^(?:what(?:'s| is) (?:my |the |my current |the current )?)?(?:wait time|estimated wait|my wait)$/.test(question) ||
+    /^how (?:much longer|long)(?: is (?:my|the) (?:estimated )?wait(?: time)?| will i (?:wait|be waiting)| do i have (?:left )?to wait)?$/.test(question) ||
+    /^how (?:much longer|long) (?:until|before) i(?:'m| am| get| will be) (?:seen|called)$/.test(question) ||
+    /^when (?:will i be|can i (?:be|expect to be)) (?:seen|called)$/.test(question) ||
+    /^(?:can|could) i get (?:an update on )?(?:my|the) (?:estimated )?wait(?: time)?$/.test(question)
   ) return "en";
   if (
-    /^cuanto falta(?: para que me atiendan)?$/.test(question) ||
-    /^cuanto (?:tiempo )?(?:tengo que|voy a) esperar$/.test(question) ||
-    /^(?:cual es (?:mi|el) )?tiempo de espera$/.test(question)
+    /^cuanto (?:tiempo )?(?:me )?falta(?: para que me atiendan)?$/.test(question) ||
+    /^cuanto (?:tiempo |mas )?(?:tengo que|voy a) esperar$/.test(question) ||
+    /^(?:cual es (?:mi|el) )?tiempo (?:estimado )?de espera$/.test(question)
   ) return "es";
   return null;
 }
@@ -230,6 +232,7 @@ async function dispatchWaitReply(patientId: string, messageId: string, language:
     return;
   }
   after(async () => {
+    let waitForGrok = false;
     try {
       const result = await postGrokWebhook({
         env: "GROKBOT_MESSAGES_WEBHOOK_URL",
@@ -242,12 +245,18 @@ async function dispatchWaitReply(patientId: string, messageId: string, language:
           callback_url: `${base}/api/patients/${patientId}/messages/wait-time`,
         },
       });
-      // A routine can acknowledge the webhook before sending its callback.
-      if (result.delivered && result.status >= 200 && result.status < 300) {
-        await new Promise((resolve) => setTimeout(resolve, 12000));
-      }
-    } catch {
-      // The clinic can answer from its queue even if the routine is unavailable.
+      waitForGrok = result.delivered && result.status >= 200 && result.status < 300;
+    } catch (error) {
+      // A timed-out webhook may already have reached the routine.
+      waitForGrok = error instanceof Error && error.name === "TimeoutError";
+    }
+    if (waitForGrok) {
+      const reply = await prisma.message.findUnique({
+        where: { id: `wait-reply:${messageId}` },
+        select: { id: true },
+      });
+      if (reply) return;
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
     }
     await sendWaitReply(patientId, messageId, "clinic");
   });
