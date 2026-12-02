@@ -87,8 +87,8 @@ export async function callNext(options: {
 
       const providerClaim = await tx.provider.updateMany({
         where: {
+          // Care-focus fit was settled when the plan chose this doctor (a planned mismatch is allowed).
           id: again.providerId, locationId, status: "available", role: "physician",
-          careFocuses: { has: again.careFocus ?? "general" },
         },
         data: { status: "with_patient" },
       });
@@ -233,11 +233,12 @@ async function planCallNext(
   const assigned = patient.provider;
   const chosen = prefer.providerId
     ? await prisma.provider.findFirst({
-      where: { id: prefer.providerId, locationId, status: "available", role: "physician", careFocuses: { has: requiredFocus } },
+      // The flow plan may pick a doctor outside the patient's care focus when that is faster overall.
+      where: { id: prefer.providerId, locationId, status: "available", role: "physician" },
     })
     : null;
   if (prefer.providerId && !chosen) {
-    throw new ApiError(409, "provider_not_available", "That doctor is not free for this patient. Call next was not applied.");
+    throw new ApiError(409, "provider_not_available", "That doctor is no longer free. Call next was not applied.");
   }
   const provider = chosen ?? (assigned?.locationId === locationId && assigned.role === "physician" &&
     assigned.careFocuses.includes(requiredFocus) && assigned.status === "available"

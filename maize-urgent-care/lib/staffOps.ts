@@ -583,6 +583,17 @@ async function applyTask(task: { id: string; type: TaskType; patientId: string |
     ? (task.payload as Record<string, unknown>)
     : {};
   const patientId = task.patientId || (typeof payload.patient_id === "string" ? payload.patient_id : "");
+  // Moves and queue changes only make sense while the patient is still here.
+  const LIVE_ONLY: TaskType[] = ["reassign_room", "reassign_provider", "mark_no_show", "offer_reschedule", "cancel_visit"];
+  if (LIVE_ONLY.includes(task.type) && patientId) {
+    const current = await prisma.patient.findUnique({ where: { id: patientId }, select: { status: true } });
+    if (current && (current.status === "left" || current.status === "completed")) {
+      throw new StaffError(409, {
+        error: "patient_gone",
+        message: `This patient has already ${current.status === "left" ? "left" : "finished their visit"}. Reject this proposal to close it.`,
+      });
+    }
+  }
   if (task.type === "publish_avs") {
     const visit = await prisma.visit.findUnique({ where: { patientId } });
     if (!visit?.avsDraft) throw new StaffError(409, { error: "no_draft", message: "There is no summary draft to publish." });

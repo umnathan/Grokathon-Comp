@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { VisitDetail } from "../../visit-view";
 
 export const metadata: Metadata = {
-  title: "Visit · Maize Urgent Care",
+  title: "Visit",
 };
 
 export default async function StaffVisitPage({

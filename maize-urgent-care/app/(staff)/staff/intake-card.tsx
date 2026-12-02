@@ -1,8 +1,7 @@
 "use client";
 
-import { BODY_PARTS } from "@/components/BodyMap";
-
 import { formatWhen } from "./format";
+import { bodyAreaLabel, painScore, symptomSummary } from "./ui";
 
 const COVERAGE: Record<string, string> = { not_provided: "Not provided", insured: "Insured", self_pay: "Self-pay / uninsured", unsure: "Not sure" };
 const PLANS: Record<string, string> = { demo_commercial: "Commercial / employer plan", demo_medicaid: "Medicaid", demo_medicare: "Medicare", demo_other: "Other plan" };
@@ -35,11 +34,12 @@ function Row({ label, value }: { label: string; value: string | null }) {
 }
 
 /** Everything the patient answered on the check-in form, grouped the way staff read it. */
-export function IntakeCard({ payload, submittedAt, bodyArea, bodyView }: { payload: Record<string, unknown>; submittedAt: string | null; bodyArea: string | null; bodyView: string | null }) {
-  const checklist = Array.isArray(payload.symptom_checklist) ? (payload.symptom_checklist as unknown[]).filter((v): v is string => typeof v === "string") : [];
-  const pain = typeof payload.pain === "number" ? payload.pain : null;
-  const part = BODY_PARTS.find((p) => p.id === bodyArea);
-  const area = bodyArea === "general" ? "No specific spot (general symptoms)" : part ? `${part.label}${bodyView === "back" ? " (back)" : ""}` : bodyArea ?? null;
+export function IntakeCard({ payload, submittedAt, bodyArea, bodyView, symptoms }: { payload: Record<string, unknown>; submittedAt: string | null; bodyArea: string | null; bodyView: string | null; symptoms: string }) {
+  const listed = /Symptoms:\s*([^.]+)\./i.exec(symptoms)?.[1]?.split(/,\s*/) ?? [];
+  const checklist = Array.isArray(payload.symptom_checklist) ? (payload.symptom_checklist as unknown[]).filter((v): v is string => typeof v === "string") : listed;
+  const pain = typeof payload.pain === "number" ? payload.pain : painScore(symptoms);
+  const reason = text(payload.reason) ?? (symptomSummary(symptoms, 200) || null);
+  const area = bodyArea ? bodyAreaLabel(bodyArea, bodyView) : null;
   const dependent = payload.check_in_for === "dependent";
   const emergency = [text(payload.emergency_name), text(payload.emergency_phone), text(payload.emergency_relationship)].filter(Boolean).join(" · ") || null;
   const insurance = [COVERAGE[String(payload.insurance_coverage)] ?? null, PLANS[String(payload.insurance_plan)] ?? null, text(payload.insurance_member_id) ? `Member ${text(payload.insurance_member_id)}` : null].filter(Boolean).join(" · ") || null;
@@ -53,7 +53,7 @@ export function IntakeCard({ payload, submittedAt, bodyArea, bodyView }: { paylo
       <div className="grid gap-5 p-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#00274c]/60">Reason for visit</p>
-          <p className="mt-1 text-lg font-semibold leading-snug">{text(payload.reason) ?? "Not provided"}</p>
+          <p className="mt-1 text-lg font-semibold leading-snug">{reason ?? "Not provided"}</p>
           <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-[#00274c]/60">Symptoms checked</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {checklist.length ? checklist.map((item) => (
