@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 
 import type { Message, PatientStatus } from "@prisma/client";
+import { after } from "next/server";
 
 import { DISCLAIMER } from "@/lib/copy";
 import { prisma } from "@/lib/db";
 import { appendEvent } from "@/lib/events";
+import { patientEta } from "@/lib/flow";
 import { findRedFlags } from "@/lib/triage";
+import { postGrokWebhook } from "@/lib/webhooks";
 
 /** Patients can message the front desk from check-in until the visit closes. */
 const PATIENT_CAN_MESSAGE: PatientStatus[] = [
@@ -84,13 +87,33 @@ export async function loadThread(patientId: string): Promise<ThreadMessage[]> {
   return rows.map(toThreadMessage);
 }
 
-/** True when the newest patient message has no staff reply after it. */
+/** Only standalone wait questions bypass the staff inbox. */
+function waitQuestionLanguage(body: string): "en" | "es" | null {
+  const question = body.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")
+    .replace(/’/g, "'").replace(/^¿/, "").replace(/[?.!]+$/, "").trim()
+    .replace(/(?:,? please|,? por favor)$/, "");
+  if (
+    /^(?:what(?:'s| is) (?:my |the |my current |the current )?)?(?:wait time|estimated wait)$/.test(question) ||
+    /^how (?:much longer|long)(?: is the wait| will i (?:wait|be waiting)| do i have to wait)?$/.test(question) ||
+    /^(?:how (?:much longer|long) (?:until|before) i(?:'m| am)|when (?:will|can) i be) (?:seen|called)$/.test(question)
+  ) return "en";
+  if (
+    /^cuanto falta(?: para que me atiendan)?$/.test(question) ||
+    /^cuanto (?:tiempo )?(?:tengo que|voy a) esperar$/.test(question) ||
+    /^(?:cual es (?:mi|el) )?tiempo de espera$/.test(question)
+  ) return "es";
+  return null;
+}
+
+const WAIT_REQUEST_ID_PREFIX = "wait-request:";
+
+/** True when a message requiring a human has no staff reply after it. */
 export function awaitingStaffReply(
-  thread: readonly Pick<ThreadMessage, "sender">[],
+  thread: readonly Pick<ThreadMessage, "sender" | "id">[],
 ): boolean {
   for (let i = thread.length - 1; i >= 0; i -= 1) {
     if (thread[i].sender === "staff") return false;
-    if (thread[i].sender === "patient") return true;
+    if (thread[i].sender === "patient" && !thread[i].id.startsWith(WAIT_REQUEST_ID_PREFIX)) return true;
   }
   return false;
 }
@@ -101,17 +124,17 @@ export async function patientsAwaitingReply(patientIds: string[]): Promise<Set<s
   const rows = await prisma.message.findMany({
     where: { patientId: { in: patientIds }, status: "sent" },
     orderBy: { createdAt: "asc" },
-    select: { patientId: true, direction: true, sender: true },
+    select: { patientId: true, direction: true, sender: true, id: true },
   });
-  const byPatient = new Map<string, MessageSender[]>();
+  const byPatient = new Map<string, Pick<ThreadMessage, "sender" | "id">[]>();
   for (const row of rows) {
     const list = byPatient.get(row.patientId) ?? [];
-    list.push(senderOf(row));
+    list.push({ sender: senderOf(row), id: row.id });
     byPatient.set(row.patientId, list);
   }
   const waiting = new Set<string>();
-  for (const [id, senders] of byPatient) {
-    if (awaitingStaffReply(senders.map((sender) => ({ sender })))) waiting.add(id);
+  for (const [id, thread] of byPatient) {
+    if (awaitingStaffReply(thread)) waiting.add(id);
   }
   return waiting;
 }
@@ -137,6 +160,99 @@ export function findUrgentPhrases(body: string): string[] {
   return [...new Set(phrases)];
 }
 
+export const WAIT_REPLY_EVENT = "patient.wait_time_requested";
+export const waitReplyKey = (id: string) => `${WAIT_REPLY_EVENT}:${id}`;
+
+function waitReplyText(status: PatientStatus, minutes: number | null, language: "en" | "es") {
+  if (status === "called") return language === "es"
+    ? "Ya te llamamos. Consulta tu sala en el estado de la visita."
+    : "You’ve been called. Check your visit status for your room.";
+  if (status === "in_progress" || status === "completed") return language === "es"
+    ? "Ya saliste de la fila. Consulta el estado de tu visita para ver los próximos pasos."
+    : "You’re out of the waiting line. Check your visit status for next steps.";
+  if (minutes == null) return language === "es"
+    ? "Todavía no hay un tiempo de espera disponible. Consulta el estado de tu visita para ver si hay novedades."
+    : "There’s no wait estimate available yet. Check your visit status for updates.";
+  if (minutes === 0) return language === "es"
+    ? "La clínica estima que te llamarán pronto. El orden puede cambiar."
+    : "The clinic estimates you’ll be called soon. The order can change.";
+  return language === "es"
+    ? `Tu espera estimada es de aproximadamente ${minutes} min. Puede cambiar según las necesidades de la clínica.`
+    : `Your estimated wait is about ${minutes} min. It can change depending on the clinic’s needs.`;
+}
+
+export async function sendWaitReply(patientId: string, messageId: string, source: "grok" | "clinic") {
+  if (!messageId.startsWith(WAIT_REQUEST_ID_PREFIX)) return null;
+  const replyId = `wait-reply:${messageId}`;
+  const request = await prisma.message.findFirst({
+    where: { id: messageId, patientId, direction: "inbound", channel: "in_app", status: "sent" },
+    include: { patient: { select: { status: true, locationId: true, waitEstimateMin: true } } },
+  });
+  const language = request && waitQuestionLanguage(request.body);
+  if (!request || !language) return null;
+  const existing = await prisma.message.findUnique({ where: { id: replyId } });
+  if (existing) return toThreadMessage(existing);
+  const { patient } = request;
+  if (patient.status === "left") return null;
+  const minutes = patient.status === "waiting" || patient.status === "escalated"
+    ? (await patientEta(patientId, patient.locationId).catch(() => null)) ?? patient.waitEstimateMin
+    : null;
+  const body = waitReplyText(patient.status, minutes, language);
+  const now = new Date(Math.max(Date.now(), request.createdAt.getTime() + 1));
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.message.createMany({
+      data: {
+        id: replyId, patientId, direction: "outbound", channel: "in_app",
+        sender: source, status: "sent", sentAt: now, createdAt: now, body,
+      },
+      skipDuplicates: true,
+    });
+    if (count) {
+      await tx.event.create({
+        data: {
+          type: "patient.wait_time_replied",
+          actor: source === "grok" ? "grok_comp_bot_1" : "system",
+          patientId,
+          idempotencyKey: replyId,
+          payload: { request_message_id: messageId, wait_minutes: minutes, source: source === "grok" ? "bot" : "fallback" },
+        },
+      });
+    }
+    return toThreadMessage(await tx.message.findUniqueOrThrow({ where: { id: replyId } }));
+  });
+}
+
+async function dispatchWaitReply(patientId: string, messageId: string, language: "en" | "es") {
+  const base = process.env.APP_BASE_URL?.trim().replace(/\/$/, "");
+  const connected = base && process.env.GROKBOT_MESSAGES_WEBHOOK_URL?.trim() && process.env.GROKBOT_API_TOKEN?.trim();
+  if (!connected) {
+    await sendWaitReply(patientId, messageId, "clinic");
+    return;
+  }
+  after(async () => {
+    try {
+      const result = await postGrokWebhook({
+        env: "GROKBOT_MESSAGES_WEBHOOK_URL",
+        idempotencyKey: waitReplyKey(messageId),
+        signal: AbortSignal.timeout(6000),
+        body: {
+          event: WAIT_REPLY_EVENT,
+          message_id: messageId,
+          language,
+          callback_url: `${base}/api/patients/${patientId}/messages/wait-time`,
+        },
+      });
+      // A routine can acknowledge the webhook before sending its callback.
+      if (result.delivered && result.status >= 200 && result.status < 300) {
+        await new Promise((resolve) => setTimeout(resolve, 12000));
+      }
+    } catch {
+      // The clinic can answer from its queue even if the routine is unavailable.
+    }
+    await sendWaitReply(patientId, messageId, "clinic");
+  });
+}
+
 /**
  * Patient → front desk. Writes the inbound message, then the front-desk bot
  * replies in the thread. A waiting patient whose message sounds urgent is
@@ -155,6 +271,7 @@ export async function sendPatientMessage(patientId: string, rawBody: unknown) {
   }
 
   const urgent = PRE_ROOM.includes(patient.status) ? findUrgentPhrases(body) : [];
+  const waitLanguage = urgent.length === 0 ? waitQuestionLanguage(body) : null;
   const now = new Date();
   const priorThread = await loadThread(patientId);
   const alreadyWaiting = awaitingStaffReply(priorThread);
@@ -162,6 +279,7 @@ export async function sendPatientMessage(patientId: string, rawBody: unknown) {
   const message = await prisma.$transaction(async (tx) => {
     const created = await tx.message.create({
       data: {
+        id: waitLanguage ? `${WAIT_REQUEST_ID_PREFIX}${randomUUID()}` : undefined,
         patientId,
         direction: "inbound",
         channel: "in_app",
@@ -187,7 +305,7 @@ export async function sendPatientMessage(patientId: string, rawBody: unknown) {
     }
 
     // The bot acknowledges once per unanswered stretch, or right away when urgent.
-    if (urgent.length > 0 || !alreadyWaiting) {
+    if (!waitLanguage && (urgent.length > 0 || !alreadyWaiting)) {
       const reply =
         urgent.length > 0
           ? `Thanks for telling us. We’ve alerted the clinical team to check on you right away. If you feel unsafe, tell the front desk now or call 911. ${DISCLAIMER}`
@@ -224,6 +342,7 @@ export async function sendPatientMessage(patientId: string, rawBody: unknown) {
       payload: { red_flags: ["Patient message sounds urgent"], esi_level: patient.esiLevel, matched: urgent },
     });
   }
+  if (waitLanguage) await dispatchWaitReply(patientId, message.id, waitLanguage);
 
   return { message: toThreadMessage(message), urgent: urgent.length > 0 };
 }

@@ -197,6 +197,7 @@ export function describeEvent(event: FeedEvent): { icon: string; text: string } 
     case "task.approved": return { icon: "👍", text: `Approved: ${taskName(str(p.task_type))}${event.patientName ? ` for ${who}` : ""}` };
     case "task.rejected": return { icon: "👎", text: `Rejected: ${taskName(str(p.task_type))}${event.patientName ? ` for ${who}` : ""}` };
     case "patient.message_sent": return { icon: "✉️", text: `${who} sent a message` };
+    case "patient.wait_time_replied": return { icon: "💬", text: `Answered ${who}'s wait-time question` };
     case "staff.message_sent": return { icon: "💬", text: `Replied to ${who}` };
     case "patient.worsening_reported": return { icon: "⚠️", text: `${who} reported worsening symptoms` };
     case "patient.feedback": return { icon: "⭐", text: `${who} rated the visit ${str(p.overall)}/5` };

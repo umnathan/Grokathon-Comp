@@ -3,6 +3,7 @@ import { appendEvent } from "@/lib/events";
 import { MessageError, sendPatientMessage } from "@/lib/messages";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 export async function POST(req:Request, context:{params:Promise<{id:string}>}) {
   const {id}=await context.params;

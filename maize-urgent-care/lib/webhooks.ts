@@ -3,7 +3,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export type WebhookEnv =
   | "GROKBOT_TRIAGE_WEBHOOK_URL"
   | "GROKBOT_DISCHARGE_WEBHOOK_URL"
-  | "GROKBOT_SCENARIO_WEBHOOK_URL";
+  | "GROKBOT_SCENARIO_WEBHOOK_URL"
+  | "GROKBOT_MESSAGES_WEBHOOK_URL";
 
 export type WebhookPostResult =
   | { delivered: false; reason: "unset" }
@@ -137,6 +138,7 @@ export async function postGrokWebhook(options: {
   env: WebhookEnv;
   idempotencyKey: string;
   body: Record<string, unknown>;
+  signal?: AbortSignal;
 }): Promise<WebhookPostResult> {
   const url = process.env[options.env]?.trim();
   if (!url) {
@@ -163,6 +165,7 @@ export async function postGrokWebhook(options: {
     method: "POST",
     headers,
     body: rawBody,
+    signal: options.signal,
   });
 
   return { delivered: true, status: response.status };

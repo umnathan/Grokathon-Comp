@@ -15,7 +15,7 @@ const MAX = 500;
 const copy = {
   en: {
     title: "Messages",
-    intro: "Ask the front desk a question. Grok replies right away and staff follow up here.",
+    intro: "Ask for an updated wait estimate or send a question to the front desk.",
     empty: "No messages yet. Questions about parking, wait times, or paperwork are welcome.",
     placeholder: "Type a question for the front desk…",
     send: "Send",
@@ -33,7 +33,7 @@ const copy = {
   },
   es: {
     title: "Mensajes",
-    intro: "Haz una pregunta a recepción. Grok responde al instante y el personal te contestará aquí.",
+    intro: "Pide un tiempo de espera actualizado o envía una pregunta a recepción.",
     empty: "Aún no hay mensajes. Puedes preguntar sobre estacionamiento, tiempos de espera o trámites.",
     placeholder: "Escribe una pregunta para recepción…",
     send: "Enviar",
@@ -151,16 +151,14 @@ export function PatientMessages({
             void send(draft);
           }}
         >
-          {count === 0 ? (
-            <div className="mb-3 flex flex-wrap gap-2">
-              {t.suggestions.map((suggestion) => (
-                <button key={suggestion} type="button" disabled={pending} onClick={() => void send(suggestion)}
-                  className="cursor-pointer rounded-full border border-[#00274C]/20 px-3 py-1.5 text-xs font-semibold transition hover:bg-slate-100 active:scale-95 disabled:opacity-50">
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          <div className="mb-3 flex flex-wrap gap-2">
+            {(count === 0 ? t.suggestions : t.suggestions.slice(0, 1)).map((suggestion) => (
+              <button key={suggestion} type="button" disabled={pending} onClick={() => void send(suggestion)}
+                className="cursor-pointer rounded-full border border-[#00274C]/20 px-3 py-1.5 text-xs font-semibold transition hover:bg-slate-100 active:scale-95 disabled:opacity-50">
+                {suggestion}
+              </button>
+            ))}
+          </div>
           <label htmlFor="patient-message" className="sr-only">{t.placeholder}</label>
           <div className="flex gap-2">
             <textarea

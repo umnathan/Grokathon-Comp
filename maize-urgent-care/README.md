@@ -18,7 +18,9 @@ Step 3 of check-in shows a rotatable WebGL body (three.js) built from the CC0 Ma
 
 ### Messages
 
-The visit page has a message thread with the front desk. Grok auto-acknowledges each new question, and a waiting patient whose message sounds urgent (red-flag phrases, "chest pain", "can't breathe", "worse") is re-flagged for staff. Staff reply from the visit page (`/staff/patients/[id]`), and the board shows "Message waiting" until they do. Routes: `POST /api/patients/{id}/actions` with `action: "message"`, and `GET`/`POST /api/staff/patients/{id}/messages` (bearer tokens are rejected on POST).
+The front-desk message thread answers standalone wait-time questions in English and Spanish. A configured Grok Bot routine triggers the reply, using the current visit's queue estimate. The app answers from the same data if the routine is unavailable. Other messages go to staff, and a waiting patient's urgent message re-flags their visit. Routes: `POST /api/patients/{id}/actions` with `action: "message"`, and `GET`/`POST /api/staff/patients/{id}/messages` (bearer tokens are rejected on POST).
+
+For automated wait replies, set `GROKBOT_MESSAGES_WEBHOOK_URL` to a routine that handles `patient.wait_time_requested`. Have it send a `PATCH` to the supplied `callback_url` with bearer auth, `x-grokbot: messages`, and the original `Idempotency-Key` header. Echo `event` and `message_id` in the JSON body. The webhook shares the request ID, language and callback path. Maize reads the live estimate and renders the reply when the callback arrives.
 
 ### Flow optimizer
 
