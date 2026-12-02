@@ -36,7 +36,7 @@ export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: bool
         <div>
           {embedded ? null : <h1 className="text-2xl font-semibold">Flow optimizer</h1>}
           <p className="mt-1 max-w-3xl text-sm text-[#00274c]/75">
-            Grok re-plans each clinic every few seconds: it tries different call orders, predicts each one, and picks the one with the least waiting.
+            The planner simulates different call orders every few seconds and chooses the one with the lowest weighted wait.
             Urgent patients and red flags always stay first.
           </p>
         </div>
@@ -68,14 +68,17 @@ export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: bool
               <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#00274c]/10 bg-slate-50 px-5 py-3">
                 <h2 id={`flow-${clinic.locationId}`} className="text-lg font-semibold">{clinic.name}</h2>
                 <p className="text-xs text-[#00274c]/65">
-                  {clinic.order.length} waiting · {clinic.doctorsOnDuty} {clinic.doctorsOnDuty === 1 ? "doctor" : "doctors"} · {clinic.roomsInService} {clinic.roomsInService === 1 ? "room" : "rooms"}
+                  {clinic.waitingCount} waiting · {clinic.doctorsOnDuty} {clinic.doctorsOnDuty === 1 ? "doctor" : "doctors"} · {clinic.roomsInService} {clinic.roomsInService === 1 ? "room" : "rooms"}
                 </p>
               </header>
 
               {!clinic.order.length ? (
-                <p className="px-5 py-4 text-sm text-[#00274c]/70">No one is waiting. A walk-in would be seen right away.</p>
+                <p className="px-5 py-4 text-sm text-[#00274c]/70">{clinic.summary}</p>
               ) : (
                 <div className="p-5">
+                  {clinic.order.length < clinic.waitingCount ? (
+                    <p className="mb-3 text-xs text-[#00274c]/70">Plan covers {clinic.order.length} of {clinic.waitingCount} waiting visits.{clinic.waitingForMatchingDoctor ? ` ${clinic.waitingForMatchingDoctor} waiting for a matching doctor.` : ""}</p>
+                  ) : null}
                   <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
                     {next ? (
                       <div className="rounded-xl border-2 border-[#ffcb05] bg-[#ffcb05]/10 p-4">
@@ -85,7 +88,7 @@ export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: bool
                           <EsiBadge level={next.esi} />
                         </p>
                         <p className="text-sm text-[#00274c]/75">
-                          {next.roomName} · {short(next.doctorName)} · {next.blockedByFlag ? "after the red flag is acknowledged" : next.etaMin ? `in about ${next.etaMin} min` : "ready now"}
+                          {next.roomName} · {short(next.doctorName)} · {next.holdReason ?? "Ready now"}
                         </p>
                         <p className="mt-3 text-xs font-semibold text-[#00274c]/60">Why this patient</p>
                         <ul className="mt-1 space-y-1 text-sm">
@@ -95,7 +98,7 @@ export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: bool
                       </div>
                     ) : null}
                     <dl className="grid grid-cols-3 gap-2 text-center lg:grid-cols-1 lg:text-left">
-                      <Stat label="Time saved vs first-come" value={!comparable ? "—" : saved && saved > 0 ? `${saved} min` : "Already best"} note={!comparable ? "Needs 2+ patients to compare" : clinic.predicted.weightedSavedPct && clinic.predicted.weightedSavedPct > 0 ? `${clinic.predicted.weightedSavedPct}% less urgency-weighted waiting` : "First-come is optimal right now"} strong={Boolean(saved && saved > 0)} />
+                      <Stat label="Projected wait vs. first-come" value={!comparable ? "—" : saved && saved > 0 ? `${saved} min less` : "—"} note={!comparable ? "Needs 2+ flexible visits to compare" : clinic.predicted.weightedSavedPct && clinic.predicted.weightedSavedPct > 0 ? `${clinic.predicted.weightedSavedPct}% less urgency-weighted waiting` : "No projected improvement"} strong={Boolean(saved && saved > 0)} />
                       <Stat label="Plans compared" value={comparable ? clinic.search.plansEvaluated.toLocaleString() : "—"} note={comparable ? `${clinic.search.method === "exhaustive" ? "every possible order" : "smart search"} · ${clinic.search.ms} ms` : "Nothing to reorder"} />
                       <Stat label="Wait for a new walk-in" value={clinic.newArrivalWaitMin == null ? "—" : fmt(clinic.newArrivalWaitMin)} note="if a minor case arrived now" />
                     </dl>
@@ -126,7 +129,7 @@ export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: bool
                                 </Link>
                               </td>
                               <td className="py-2.5 pr-3 tabular-nums">{fmt(call.waitedMin)}</td>
-                              <td className="py-2.5 pr-3 font-semibold tabular-nums">{call.etaMin ? fmt(call.etaMin) : "Now"}</td>
+                              <td className="py-2.5 pr-3 font-semibold tabular-nums">{call.blockedByFlag ? "After review" : call.etaMin ? fmt(call.etaMin) : "Now"}</td>
                               <td className="py-2.5 pr-3 text-[#00274c]/80">{short(call.doctorName)} · {call.roomName}</td>
                               <td className="py-2.5"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tag.tone}`}>{tag.text}</span></td>
                             </tr>
@@ -147,7 +150,7 @@ export function FlowView({ embedded = false, refreshKey = 0 }: { embedded?: bool
           <summary className="cursor-pointer font-semibold">How the optimizer decides</summary>
           <div className="mt-3 space-y-3 text-[#00274c]/85">
             <p><span className="font-semibold">Hard rules first.</span> Unacknowledged red flags and ESI 1–2 are locked at the front in safety order. Only ESI 3–5 are ever reordered, and call-next on the server re-checks these rules.</p>
-            <p><span className="font-semibold">Each candidate order is simulated.</span> Patients take the doctor who can finish them soonest (a care-focus mismatch adds {plan.policy.mismatchExtraMinutes} min) and the earliest free room ({plan.policy.roomTurnoverMinutes} min turnover). Visit lengths are medians from the last 7 days by ESI.</p>
+            <p><span className="font-semibold">Each candidate order is simulated.</span> Patients are assigned to a doctor who matches their care focus and the earliest free room ({plan.policy.roomTurnoverMinutes} min turnover). Visit lengths are medians from the last 7 days by ESI.</p>
             <p><span className="font-semibold">Cost of a plan</span> = Σ urgency weight × total wait (ESI 3 ×2, ESI 4 ×1.3, ESI 5 ×1) + {plan.policy.promisePenalty} × minutes past the quoted estimate + {plan.policy.starvationPenalty} × minutes past double it, so no one is starved to improve the average.</p>
             <p><span className="font-semibold">Search.</span> Up to {plan.policy.exhaustiveLimit} flexible patients: every order is tried, so the plan is exactly the best. Above that: four starting orders (priority, longest wait, shortest visit, ESI) are each improved by moving one patient at a time until nothing helps. The math decides; the text above explains it, and every change in the plan is written to the audit log.</p>
           </div>
@@ -175,7 +178,6 @@ function whyHere(call: FlowPlan["clinics"][number]["order"][number]) {
   const quoted = call.estimateMin ?? 30;
   if (call.waitedMin > quoted) return { text: "Past quoted wait", tone: "bg-red-50 text-red-800" };
   if (call.waitedMin + call.etaMin > quoted) return { text: "Running late", tone: "bg-amber-50 text-amber-900" };
-  if (!call.doctorMatches) return { text: "Outside specialty", tone: "bg-slate-100 text-slate-700" };
   return { text: "On time", tone: "bg-emerald-50 text-emerald-800" };
 }
 

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { MAIZE_LOCATIONS, type LocationWait } from "@/lib/locations";
 import { LanguageSwitch, usePatientLanguage } from "./PatientLanguage";
 
-type Wait = { locations: LocationWait[] };
+type Wait = { generatedAt: string; locations: (LocationWait & { walkInWaitMin: number | null })[] };
 type VisitLink = { id: string; name: string; status: string };
 
 export function FrontDesk() {
@@ -54,6 +54,9 @@ export function FrontDesk() {
   }, []);
 
   const es = language === "es";
+  const updatedAt = wait ? new Intl.DateTimeFormat(es ? "es-US" : "en-US", {
+    hour: "numeric", minute: "2-digit", timeZone: "America/Detroit",
+  }).format(new Date(wait.generatedAt)) : null;
 
   return (
     <main lang={language} className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
@@ -74,28 +77,32 @@ export function FrontDesk() {
       <section className="mt-8" aria-labelledby="maize-locations">
         <h2 id="maize-locations" className="font-serif text-3xl">{es ? "Elige una clínica" : "Choose a location"}</h2>
         <p className="mt-2 max-w-2xl text-sm text-[#00274C]/80">
-          {es ? "Las estimaciones corresponden a las personas que ya esperan. Tu espera puede variar según la urgencia." : "Estimates reflect people already in the queue. Your wait may vary based on urgency."}
+          {es ? "Compara las estimaciones para una nueva llegada. Tu espera puede variar según la urgencia y la disponibilidad del personal." : "Compare estimates for new arrivals. Your wait may vary by urgency and staff availability."}
         </p>
         {waitUnavailable ? <p role="status" className="mt-3 text-sm">{es ? "No se pudo actualizar la fila. Mostramos los últimos datos disponibles." : "The queue couldn’t refresh. Any figures shown are from the last update."}</p> : null}
         <ul className="mt-4 grid gap-4 md:grid-cols-3">
           {MAIZE_LOCATIONS.map((location) => {
             const queue = wait?.locations.find((entry) => entry.locationId === location.id);
-            const range = queue?.waitMin == null ? null : queue.waitMin === queue.waitMax ? queue.waitMin : `${queue.waitMin}–${queue.waitMax}`;
+            const minutes = queue?.walkInWaitMin;
             return (
               <li key={location.id} className="premium-navy flex flex-col p-5 sm:p-6">
                 <h3 className="font-serif text-2xl">{location.name[language]}</h3>
                 <p className="mt-1 text-sm text-white/80">{es ? "Horario diario de demostración" : "Daily demo hours"} · {location.hours[language]}</p>
-                <div className="my-5 border-t border-white/20 pt-4">
+                <div className="my-4 border-t border-white/20 pt-4">
                   {!queue ? (
                     waitUnavailable ? <p>{es ? "Fila no disponible" : "Queue unavailable"}</p> : <p className="premium-skeleton h-6 w-3/4"><span className="sr-only">{tr("Checking the board…")}</span></p>
                   ) : (
                     <>
-                      <p className="text-sm font-semibold text-white">{es ? `${queue.queueCount} ${queue.queueCount === 1 ? "persona" : "personas"} en espera` : `${queue.queueCount} ${queue.queueCount === 1 ? "person" : "people"} waiting`}</p>
-                      {queue.queueCount > 0 ? (
-                        <p className="mt-2 text-sm text-white/80">
-                          {range == null ? (es ? "Aún no hay estimaciones" : "Estimates pending") : <><strong className="text-lg text-[#FFCB05]">{range} min</strong> · {es ? "estimaciones actuales en la fila" : "current queue estimates"}</>}
-                        </p>
-                      ) : <p className="mt-2 text-sm text-white/80">{es ? "La fila está vacía" : "Queue is empty"}</p>}
+                      <p className="text-xs text-white/85">{es ? "Espera estimada para una nueva llegada" : "Estimated wait for a new walk-in"}</p>
+                      <p className="mt-1 font-semibold text-[#FFCB05]">
+                        {minutes == null ? (es ? "Estimación no disponible" : "Estimate unavailable")
+                          : minutes <= 5 ? (es ? "Poca o ninguna espera" : "Little to no wait")
+                          : (es ? `Unos ${minutes} min` : `About ${minutes} min`)}
+                      </p>
+                      <p className="mt-2 text-sm text-white">{es ? `${queue.queueCount} ${queue.queueCount === 1 ? "persona" : "personas"} en espera` : `${queue.queueCount} ${queue.queueCount === 1 ? "person" : "people"} waiting`}</p>
+                      {updatedAt && minutes != null ? (
+                        <p className="mt-1 text-xs text-white/75">{es ? "Última actualización" : "Last updated"} <time dateTime={wait?.generatedAt}>{updatedAt} {es ? "hora del Este" : "ET"}</time></p>
+                      ) : null}
                     </>
                   )}
                 </div>

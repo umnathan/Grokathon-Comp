@@ -45,6 +45,8 @@ export function StaffBoard() {
   const [leftReasons, setLeftReasons] = useState<Record<string, string>>({});
   const [reloadToken, setReloadToken] = useState(0);
   const [flow, setFlow] = useState<FlowPlan | null>(null);
+  const [flowUnavailable, setFlowUnavailable] = useState(false);
+  const [refreshingCallPlan, setRefreshingCallPlan] = useState(false);
   const [mode, setModeState] = useState<"board" | "flow">("board");
   const seenIds = useRef<Set<string> | null>(null);
   const [arrivals, setArrivals] = useState<BoardPatient[]>([]);
@@ -265,16 +267,29 @@ export function StaffBoard() {
   }
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
+    let loading = false;
     async function load() {
+      if (loading) return;
+      loading = true;
       try {
-        const response = await fetch("/api/staff/flow", { cache: "no-store" });
-        if (response.ok && !ignore) setFlow((await response.json()) as FlowPlan);
-      } catch {}
+        const response = await fetch("/api/staff/flow", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Could not load the call plan.");
+        const plan = (await response.json()) as FlowPlan;
+        if (!controller.signal.aborted) {
+          setFlow(plan);
+          setFlowUnavailable(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setFlowUnavailable(true);
+      } finally {
+        loading = false;
+        if (!controller.signal.aborted) setRefreshingCallPlan(false);
+      }
     }
     void load();
     const timer = setInterval(() => void load(), 4000);
-    return () => { ignore = true; clearInterval(timer); };
+    return () => { controller.abort(); clearInterval(timer); };
   }, [reloadToken]);
 
   async function callNext(locationId: LocationId, next: NonNullable<ClinicFlow["next"]>) {
@@ -283,15 +298,16 @@ export function StaffBoard() {
     setCallError(null);
     try {
       await sendJson("/api/rooms/call-next", "POST", { locationId, patientId: next.patientId, roomId: next.roomId, providerId: next.doctorId });
-      reload();
     } catch (error) {
       setCallError({ locationId, message: error instanceof Error ? error.message : "Could not call the next patient." });
     } finally {
+      setRefreshingCallPlan(true);
+      reload();
       setPending(null);
     }
   }
 
-  const etaById = new Map((flow?.clinics ?? []).flatMap((clinic) => clinic.order.map((call, index) => [call.patientId, { eta: call.etaMin, place: index + 1, doctor: call.doctorName }] as const)));
+  const etaById = new Map((flowUnavailable ? [] : flow?.clinics ?? []).flatMap((clinic) => clinic.order.map((call, index) => [call.patientId, { eta: call.etaMin, place: index + 1, doctor: call.doctorName, callable: index === 0 && Boolean(clinic.next?.callableNow) }] as const)));
   const waitingNow = patients.filter(isWaiting);
   const estimates = waitingNow.flatMap((p) => (p.waitEstimateMin == null ? [] : [p.waitEstimateMin]));
   const meanWait = estimates.length ? Math.round(estimates.reduce((a, b) => a + b, 0) / estimates.length) : null;
@@ -403,7 +419,21 @@ export function StaffBoard() {
       ) : null}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-w-0">
+      <BoardRail
+        patients={patients}
+        locationId={location?.id ?? null}
+        reloadToken={reloadToken}
+        pending={pending}
+        callError={callError}
+        onCallNext={(id, next) => void callNext(id, next)}
+        onOpenFlow={() => setMode("flow")}
+        onShowRedFlags={clearFilters}
+        onViewVisit={saveBoardPosition}
+        flow={flow}
+        flowUnavailable={flowUnavailable}
+        refreshingCallPlan={refreshingCallPlan}
+      />
+      <div className="min-w-0 xl:col-start-1 xl:row-start-1">
       <section className="rounded-2xl border border-[#00274c]/15 bg-white p-3" aria-label="Find a visit">
         <div className="flex flex-wrap items-center gap-2">
           <label className="min-w-56 flex-1">
@@ -425,7 +455,7 @@ export function StaffBoard() {
         <p className="mt-2 px-1 text-xs text-[#00274c]/70" role="status">
           {board ? `Showing ${visiblePatients.length} of ${patients.length} visits.` : ""}
           {hiddenFlagCount > 0 ? ` ${hiddenFlagCount} ${hiddenFlagCount === 1 ? "visit with an unacknowledged red flag is" : "visits with unacknowledged red flags are"} outside this search.` : ""}
-          {longestWaitFirst ? " Sorted within each priority group; Call next still follows triage order." : ""}
+          {longestWaitFirst ? " Sorted within each priority group. Next to call follows the flow plan." : ""}
         </p>
       </section>
 
@@ -438,7 +468,7 @@ export function StaffBoard() {
         <p className="mt-4 rounded-2xl border border-[#00274c]/15 bg-white p-5 text-sm">No visits match these filters.</p>
       ) : null}
 
-      <div className="mt-5 space-y-6">
+      <div id="board-red-flags" tabIndex={-1} className="mt-5 scroll-mt-28 space-y-6">
         {groups.map((group) => (
           <section key={group.group}>
             <h2 className={`flex items-center gap-2 text-sm font-semibold uppercase tracking-wide ${group.group === "unacknowledged_red_flag" ? "text-red-700" : "text-[#00274c]/70"}`}>
@@ -489,16 +519,6 @@ export function StaffBoard() {
         ))}
       </div>
       </div>
-      <BoardRail
-        patients={patients}
-        locationId={location?.id ?? null}
-        reloadToken={reloadToken}
-        pending={pending}
-        callError={callError}
-        onCallNext={(id, next) => void callNext(id, next)}
-        onOpenFlow={() => setMode("flow")}
-        flow={flow}
-      />
       </div>
     </div>
   );
@@ -536,7 +556,7 @@ function PatientCard({
   onLeft,
 }: {
   isNew: boolean;
-  plannedEta: { eta: number; place: number; doctor: string } | null;
+  plannedEta: { eta: number; place: number; doctor: string; callable: boolean } | null;
   patient: BoardPatient;
   boardTime: number;
   onViewVisit: () => void;
@@ -594,7 +614,7 @@ function PatientCard({
           </div>
           <p className="mt-1 text-sm leading-snug">{symptomSummary(patient.symptoms)}</p>
           <p className="mt-1 text-xs text-[#00274c]/65">
-            {patient.locationName}{patient.queuePosition != null && waiting ? ` · #${patient.queuePosition} in line` : ""} · {patient.checkInCode}
+            {patient.locationName} · {patient.checkInCode}
             {isCareFocus(patient.careFocus) ? ` · ${CARE_FOCUS[patient.careFocus]}` : ""}
             {patient.esiSource === "staff" ? " · ESI set by staff" : patient.esiSource === "fallback" ? " · triaged by fallback" : patient.esiSource === "bot" ? " · triaged by Grok" : ""}
           </p>
@@ -607,6 +627,7 @@ function PatientCard({
           ) : null}
           <div className="mt-3 sm:hidden">
             {waiting ? <WaitBar arrivedAt={patient.arrivedAt} estimateMin={patient.waitEstimateMin} now={boardTime} /> : null}
+            {waiting && plannedEta ? <ProjectedCall plan={plannedEta} /> : null}
             <div className="mt-2 flex flex-wrap items-center gap-2">{actions}</div>
           </div>
         </div>
@@ -616,11 +637,7 @@ function PatientCard({
             {patient.providerName ? <span className="block text-xs text-[#00274c]/70">{patient.providerName}</span> : null}
           </p>
           {waiting ? <WaitBar arrivedAt={patient.arrivedAt} estimateMin={patient.waitEstimateMin} now={boardTime} /> : <p className="text-xs text-[#00274c]/65">Arrived {formatClock(patient.arrivedAt)} ET</p>}
-          {waiting && plannedEta ? (
-            <p className="text-right text-xs font-semibold text-[#00274c]" title={`Flow plan: #${plannedEta.place} to be called, with ${plannedEta.doctor}`}>
-              🧠 Plan #{plannedEta.place} · {plannedEta.eta ? `called in ~${plannedEta.eta} min` : "call now"}
-            </p>
-          ) : null}
+          {waiting && plannedEta ? <ProjectedCall plan={plannedEta} /> : null}
           <div className="flex flex-wrap justify-end gap-2">{actions}</div>
         </div>
       </div>
@@ -656,6 +673,7 @@ function PatientCard({
 
       <details className="mt-2">
         <summary className="w-fit cursor-pointer py-1 text-xs font-semibold text-[#00274c]/75">Details, ESI override, mark left</summary>
+        {patient.queuePosition != null && waiting ? <p className="mt-2 text-sm"><strong>Triage queue position</strong> · #{patient.queuePosition}</p> : null}
         <p className="mt-2 text-sm"><strong>Full intake</strong> · {patient.symptoms}</p>
         <p className="mt-1 text-sm"><strong>Triage</strong> · {patient.triageReason ?? "No triage note yet."}</p>
         {patient.providerName ? <p className="mt-1 text-sm"><strong>Provider</strong> · {patient.providerName}</p> : null}
@@ -734,5 +752,14 @@ function PatientCard({
         <p className="mt-2 text-sm" role="alert">{actionError.message}</p>
       ) : null}
     </article>
+  );
+}
+
+function ProjectedCall({ plan }: { plan: { eta: number; place: number; doctor: string; callable: boolean } }) {
+  return (
+    <p className="text-xs font-semibold text-[#00274c] sm:text-right" title={`Projected call order with ${plan.doctor}`}>
+      {plan.callable ? "Next to call" : `Projected call order #${plan.place}`}
+      {plan.eta > 0 ? ` · in about ${plan.eta} min` : ""}
+    </p>
   );
 }

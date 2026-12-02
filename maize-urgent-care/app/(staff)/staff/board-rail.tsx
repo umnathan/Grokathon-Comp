@@ -51,7 +51,11 @@ export function BoardRail({
   pending,
   callError,
   onCallNext,
+  onShowRedFlags,
+  onViewVisit,
   flow,
+  flowUnavailable,
+  refreshingCallPlan,
   onOpenFlow,
 }: {
   patients: BoardPatient[];
@@ -60,24 +64,29 @@ export function BoardRail({
   pending: string | null;
   callError: { locationId: string; message: string } | null;
   onCallNext: (locationId: LocationId, next: NonNullable<ClinicFlow["next"]>) => void;
+  onShowRedFlags: () => void;
+  onViewVisit: () => void;
   flow: FlowPlan | null;
+  flowUnavailable: boolean;
+  refreshingCallPlan: boolean;
   onOpenFlow: () => void;
 }) {
   const rooms = usePoll<{ rooms: Room[] }>("/api/rooms", 4000, reloadToken).data?.rooms ?? [];
   const counts = usePoll<Counts>(`/api/staff/counts${locationId ? `?location=${locationId}` : ""}`, 4000, reloadToken).data;
   const feed = usePoll<{ events: (FeedEvent & { patientId?: string | null })[] }>("/api/staff/events", 5000, reloadToken);
   const clinics = MAIZE_LOCATIONS.filter((clinic) => !locationId || clinic.id === locationId);
-  void patients;
+  const unanswered = patients.filter((patient) => patient.awaitingReply);
   const events = (feed.data?.events ?? []).filter((event) => !locationId || event.locationId === locationId).slice(0, 8);
 
   return (
-    <aside className="space-y-4 xl:sticky xl:top-28 xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:pr-1" aria-label="Clinic status">
+    <aside className="contents xl:sticky xl:top-28 xl:col-start-2 xl:row-start-1 xl:block xl:max-h-[calc(100vh-8rem)] xl:self-start xl:space-y-4 xl:overflow-y-auto xl:pr-1" aria-label="Clinic status">
       <section className="rounded-2xl border-2 border-[#ffcb05] bg-white p-4" aria-labelledby="flow-title">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="flow-title" className="text-sm font-semibold uppercase tracking-wide text-[#00274c]/70">🧠 Flow plan · next call</h2>
+          <h2 id="flow-title" className="text-sm font-semibold text-[#00274c]">Next to call</h2>
           <button type="button" onClick={onOpenFlow} className="cursor-pointer text-xs font-semibold underline underline-offset-4">Full plan</button>
         </div>
-        {!flow ? <p className="mt-2 text-sm text-[#00274c]/70">Optimizing…</p> : null}
+        {flowUnavailable ? <p className="mt-2 text-sm" role="status">The call plan couldn’t refresh. Waiting for a current plan.</p>
+          : !flow ? <p className="mt-2 text-sm text-[#00274c]/70">Loading the call plan…</p> : null}
         <ul className="mt-3 space-y-3">
           {(flow?.clinics ?? []).filter((clinic) => !locationId || clinic.locationId === locationId).map((clinic) => {
             const next = clinic.next;
@@ -86,16 +95,23 @@ export function BoardRail({
               <li key={clinic.locationId} className="rounded-xl bg-slate-50 p-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-sm font-semibold">{clinic.name}</p>
-                  <p className="text-[11px] text-[#00274c]/60">{clinic.order.length} waiting · walk-in ~{clinic.newArrivalWaitMin ?? "—"} min</p>
+                  <p className="text-xs text-[#00274c]/70">{clinic.waitingCount} waiting</p>
                 </div>
                 {next ? (
                   <>
                     <p className="mt-1 text-sm">
                       <span className="font-semibold">{next.name}</span> <EsiBadge level={next.esi} />
-                      <span className="block text-xs text-[#00274c]/70">→ {next.roomName} · {next.doctorName}{next.etaMin ? ` · in ~${next.etaMin} min` : " · now"}</span>
+                      <span className="block text-xs text-[#00274c]/70">{next.roomName} · {next.doctorName}</span>
                     </p>
+                    {next.holdReason ? <p className="mt-2 text-xs font-semibold text-amber-900">{next.holdReason}{next.etaMin > 0 && !next.blockedByFlag ? ` · about ${next.etaMin} min` : ""}.</p> : null}
+                    {next.callableNow ? (
+                      <button type="button" disabled={pending !== null || refreshingCallPlan || flowUnavailable} onClick={() => onCallNext(clinic.locationId, next)}
+                        className="mt-2 w-full rounded-full bg-[#00274c] px-3 py-2 text-sm font-semibold text-[#ffcb05] disabled:cursor-not-allowed disabled:opacity-50">
+                        {pending === key ? "Calling…" : refreshingCallPlan ? "Refreshing plan…" : `Call ${next.name.split(" ")[0]} to ${next.roomName}`}
+                      </button>
+                    ) : null}
                     {clinic.predicted.weightedSavedPct && clinic.predicted.weightedSavedPct > 0 ? (
-                      <p className="mt-1 text-[11px] font-semibold text-emerald-800">Best of {clinic.search.plansEvaluated.toLocaleString()} plans · {clinic.predicted.weightedSavedPct}% less waiting than first-come</p>
+                      <p className="mt-2 text-xs font-semibold text-emerald-800">Projected {clinic.predicted.weightedSavedPct}% less weighted wait vs. first-come</p>
                     ) : clinic.search.plansEvaluated > 1 ? (
                       <p className="mt-1 text-[11px] text-[#00274c]/60">Checked {clinic.search.plansEvaluated.toLocaleString()} plans · first-come is already best</p>
                     ) : null}
@@ -106,14 +122,12 @@ export function BoardRail({
                         {next.runnerUp ? <li>Runner-up {next.runnerUp.name}: {next.runnerUp.why}.</li> : null}
                       </ul>
                     </details>
-                    <button type="button" disabled={pending !== null || !next.callableNow} onClick={() => onCallNext(clinic.locationId, next)}
-                      title={next.blockedByFlag ? "Acknowledge the red flag first" : !next.callableNow ? "Waiting for a room or doctor to free up" : "Call this patient now"}
-                      className="mt-2 w-full cursor-pointer rounded-full bg-[#00274c] px-3 py-1.5 text-xs font-semibold text-[#ffcb05] disabled:cursor-not-allowed disabled:opacity-40">
-                      {pending === key ? "Calling…" : next.blockedByFlag ? "Acknowledge red flag first" : next.callableNow ? `Call ${next.name.split(" ")[0]} to ${next.roomName}` : `Ready in ~${next.etaMin} min`}
-                    </button>
                   </>
                 ) : <p className="mt-1 text-xs text-[#00274c]/70">{clinic.summary}</p>}
-                {callError?.locationId === clinic.locationId ? <p className="mt-1 text-xs text-red-800" role="alert">{callError.message}</p> : null}
+                {clinic.waitingForMatchingDoctor > 0 || next?.holdReason?.includes("matching doctor") ? (
+                  <Link href="/staff/doctors" className="mt-2 inline-block text-xs font-semibold underline underline-offset-4">View doctor roster</Link>
+                ) : null}
+                {callError?.locationId === clinic.locationId ? <p className="mt-2 text-xs text-red-800" role="alert">{callError.message} {refreshingCallPlan ? "Refreshing the plan." : flowUnavailable ? "" : "Review the refreshed plan before calling."}</p> : null}
               </li>
             );
           })}
@@ -123,25 +137,39 @@ export function BoardRail({
         ))}
       </section>
 
-      <section className={card} aria-labelledby="attention-title">
+      <section className={`${card} order-last xl:order-none`} aria-labelledby="attention-title">
         <h2 id="attention-title" className="text-sm font-semibold uppercase tracking-wide text-[#00274c]/70">Needs staff</h2>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-          <Link href="/staff/board" className={`rounded-xl px-2 py-3 ${counts?.redFlags ? "bg-red-50 text-red-800" : "bg-slate-50"}`}>
+          <a href="#board-red-flags" onClick={onShowRedFlags} className={`rounded-xl px-2 py-3 ${counts?.redFlags ? "bg-red-50 text-red-800" : "bg-slate-50"}`}>
             <p className="text-2xl font-bold tabular-nums">{counts?.redFlags ?? "—"}</p>
             <p className="text-[11px] font-medium leading-tight">Open red flags</p>
-          </Link>
+          </a>
           <Link href="/staff/approvals" className={`rounded-xl px-2 py-3 ${counts?.approvals ? "bg-[#ffcb05]/30" : "bg-slate-50"}`}>
             <p className="text-2xl font-bold tabular-nums">{counts?.approvals ?? "—"}</p>
             <p className="text-[11px] font-medium leading-tight">Grok proposals</p>
           </Link>
-          <div className={`rounded-xl px-2 py-3 ${counts?.messages ? "bg-sky-50 text-sky-900" : "bg-slate-50"}`}>
-            <p className="text-2xl font-bold tabular-nums">{counts?.messages ?? "—"}</p>
+          <a href="#board-unanswered" className={`rounded-xl px-2 py-3 ${unanswered.length ? "bg-sky-50 text-sky-900" : "bg-slate-50"}`}>
+            <p className="text-2xl font-bold tabular-nums">{counts ? unanswered.length : "—"}</p>
             <p className="text-[11px] font-medium leading-tight">Messages to answer</p>
-          </div>
+          </a>
+        </div>
+        <div id="board-unanswered" tabIndex={-1} className="mt-3 scroll-mt-28 border-t border-[#00274c]/10 pt-2">
+          <h3 className="text-xs font-semibold">Visits awaiting a staff reply</h3>
+          {unanswered.length ? (
+            <ul className="mt-1 divide-y divide-[#00274c]/10">
+              {unanswered.map((patient) => (
+                <li key={patient.id}>
+                  <Link href={`/staff/patients/${patient.id}#staff-messages`} onClick={onViewVisit} className="block py-2 text-sm font-medium underline underline-offset-4">
+                    {patient.name}<span className="block text-xs font-normal">{patient.locationName} · {patient.checkInCode}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-1 text-xs text-[#00274c]/70">{counts ? "No messages awaiting a reply." : "Checking for messages…"}</p>}
         </div>
       </section>
 
-      <section className={card} aria-labelledby="rooms-title">
+      <section className={`${card} order-last xl:order-none`} aria-labelledby="rooms-title">
         <div className="flex items-center justify-between">
           <h2 id="rooms-title" className="text-sm font-semibold uppercase tracking-wide text-[#00274c]/70">Rooms</h2>
           <Link href="/staff/rooms" className="text-xs font-semibold underline underline-offset-4">Floor map</Link>
@@ -171,7 +199,7 @@ export function BoardRail({
         </div>
       </section>
 
-      <section className="rounded-2xl bg-[#00274c] p-4 text-white" aria-labelledby="feed-title">
+      <section className="order-last rounded-2xl bg-[#00274c] p-4 text-white xl:order-none" aria-labelledby="feed-title">
         <div className="flex items-center justify-between">
           <h2 id="feed-title" className="text-sm font-semibold uppercase tracking-wide text-[#ffcb05]">Live activity</h2>
           <Link href="/staff/audit" className="text-xs underline underline-offset-4">Full log</Link>
